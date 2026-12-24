@@ -88,3 +88,10 @@ test("the camera zooms with two fingers or - and +, and the photo is what the sc
   assert.equal((app.match(/this\.paint\(/g) || []).length, 3, "photos, videos and the VIN scan all go through the zoom");
   assert.match(app, /Date\.now\(\) - this\.pinchedAt < 500/);
 });
+test("a photo can always be taken again until the job is finished (Tom 12/24, stuck after the odometer photo)", () => {
+  const app = read("app.js"), html = read("index.html");
+  assert.match(html, /id="shotAgain">Retake<[\s\S]*id="shotUse">Use this photo</);
+  assert.match(app, /if \(!\(await this\.review\(photo\)\)\) return;\s*await DB\.put\("photos", photo\)/, "nothing is saved until he says use it");
+  assert.match(app, /"Save miles"[^\n]*"Retake the photo"/);
+  assert.match(app, /!job\.closedAt \? `<button[^`]*App\.redo/, "finished jobs stay locked");
+});

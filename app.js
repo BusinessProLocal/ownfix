@@ -296,10 +296,23 @@ const Cam = {
     const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.85));
     const hash = await sha256(blob);
     const photo = { id: uid(), jobId: job.id, kind, takenAt: now, geo: this.geo, clean: true, hash, blob, area: { w: W, h: H } };
-    await DB.put("photos", photo);
     const fl = $("flash"); fl.style.opacity = ".8"; setTimeout(() => fl.style.opacity = "0", 120);
     if (navigator.vibrate) navigator.vibrate(40);
     return photo;
+  },
+  // 12/24 (Tom): look the picture over before it counts. Nothing is saved until "Use this photo"; the camera stays on (same zoom) for another try.
+  review(photo) {
+    return new Promise(res => {
+      const u = URL.createObjectURL(photo.blob), shown = Date.now();
+      $("shotImg").src = u; $("shot").style.display = "flex";
+      const pick = use => () => {
+        if (Date.now() - shown < 400) return; // a double tap on the shutter isn't an answer
+        $("shot").style.display = "none"; $("shotImg").removeAttribute("src"); URL.revokeObjectURL(u);
+        $("shotUse").onclick = $("shotAgain").onclick = null;
+        res(use);
+      };
+      $("shotUse").onclick = pick(true); $("shotAgain").onclick = pick(false);
+    });
   },
   // Job video: recorded only here. Every frame gets the OwnFix stamp (live date/time, job)
   // burned in, the clip is fingerprinted (SHA-256) and locked to the job. Max 3 minutes a clip.
@@ -440,7 +453,11 @@ const Cam = {
       let busy = false;
       $("shutter").onclick = $("video").onclick = async () => { // the button, or anywhere on the picture
         if (busy) return; busy = true;
-        try { await this.snap(job, kind); taken++; upd(); if (taken >= max) close(); }
+        try {
+          const photo = await this.snap(job, kind);
+          if (!(await this.review(photo))) return;
+          await DB.put("photos", photo); taken++; upd(); if (taken >= max) close();
+        }
         finally { busy = false; }
       };
       done.onclick = () => { if (taken >= min) close(); };
@@ -478,8 +495,9 @@ async function askMiles(title, min) {
     const r = await pop({
       title, text: "Type the miles exactly as they show on the odometer photo.",
       input: { type: "number", mode: "numeric", placeholder: "Miles" },
-      buttons: [{ text: "Save miles", cls: "gold", value: true }],
+      buttons: [{ text: "Save miles", cls: "gold", value: true }, { text: "Retake the photo", cls: "ghost", value: "retake" }],
     });
+    if (r.value === "retake") return null;
     const v = parseInt(r.input, 10);
     if (isNaN(v) || v < 0) { await pop({ title: "Miles needed", text: "Please type the odometer miles." }); continue; }
     if (min != null && v < min) {
@@ -491,6 +509,7 @@ async function askMiles(title, min) {
   }
 }
 
+const settled = check => check === "verified" || check === "unread";
 async function retake(job, kind) {
   const old = (await DB.photosFor(job.id)).filter(p => p.kind === kind), n = await Cam.shoot(job, kind, { min: 1, max: 1 });
   if (n) for (const p of old) await DB.del("photos", p.id); // the old one only goes once there's a new one
@@ -507,6 +526,7 @@ async function milesWithCheck(job, kind, title, floor, floorWhy) {
   let sure = null; // a big jump he already said is right
   while (true) {
     const typed = await askMiles(title, null);
+    if (typed === null) { await retake(job, kind); continue; }
     if (floor != null && typed < floor) {
       const r = await pop({ title: "Miles can't go down", text: `${esc(floorWhy)}: ${miles(floor)}.<br>You typed ${miles(typed)}.`,
         buttons: [{ text: "Fix the miles", cls: "gold", value: "fix" }, { text: "Retake the photo", cls: "ghost", value: "retake" }, { text: "Keep it (marked not verified)", cls: "ghost", value: "keep" }] });
@@ -998,7 +1018,7 @@ const App = {
     <a class="btn yt" href="${howToUrl(j)}" target="_blank" rel="noopener">&#9654; Watch how-to videos</a>
     <div class="note" style="margin:-4px 0 12px">YouTube videos for ${esc(j.vehicle)}: ${esc(j.title)}</div>`;
     // still open = still fixable
-    if (open && j.startCheck === "notverified") h += `<button class="btn ghost" onclick="App.fixCheck('${id}','odo_start')">Fix the starting miles</button>`;
+    if (open && !settled(j.startCheck)) h += `<button class="btn ghost" onclick="App.fixCheck('${id}','odo_start')">Fix the starting miles</button>`;
     if (open && j.vin && (j.vinCheck === "notverified" || !photos.some(p => p.kind === "vin"))) h += `<button class="btn ghost" onclick="App.fixCheck('${id}','vin')">Take the VIN photo again</button>`;
     if (open) h += `<div class="row2">
         <button class="btn ghost" onclick="App.add('${id}','receipt')">+ Receipt</button>
@@ -1075,15 +1095,32 @@ const App = {
   },
 
   // The starting miles or VIN didn't match, and the job isn't finished yet
-  async fixCheck(id, kind) {
+  async fixCheck(id, kind, again) {
     const j = await DB.get("jobs", id);
-    if (kind === "vin") { if (await retake(j, "vin")) j.vinCheck = await vinWithCheck(j); }
-    else {
+    if (kind === "vin") {
+      if (!(await retake(j, "vin"))) return this.job(id);
+      j.vinCheck = null; await DB.put("jobs", j); // the old check was for the old photo
+      j.vinCheck = await vinWithCheck(j);
+    } else {
+      if (again || !(await latestPhoto(j, "odo_start"))) {
+        if (!(await retake(j, "odo_start"))) return this.job(id);
+        j.startCheck = null; await DB.put("jobs", j);
+      }
       const m = await milesWithCheck(j, "odo_start", "Starting miles", C.lastKnownMiles(await DB.all("jobs"), C.keyOf(j), id), "Your last job on this vehicle was at");
       j.startMiles = m.miles; j.startCheck = m.check;
     }
     await DB.put("jobs", j);
     this.job(id);
+  },
+
+  // Redo one photo while the job is still open. The old one only goes once there's a new one.
+  async redo(pid) {
+    $("view").style.display = "none";
+    const p = await DB.get("photos", pid), j = p && await DB.get("jobs", p.jobId);
+    if (!j || j.closedAt) return;
+    if (p.kind === "odo_start" || p.kind === "vin") return this.fixCheck(j.id, p.kind, true);
+    if (await Cam.shoot(j, p.kind, { min: 1, max: 1 })) await DB.del("photos", pid);
+    this.job(j.id);
   },
 
   async addVideo(id) {
@@ -1214,7 +1251,7 @@ ${body}</main></body></html>`;
   async finish(id) {
     const j = await DB.get("jobs", id);
     const photos = await DB.photosFor(id);
-    const wrong = [j.startCheck === "notverified" && "the starting miles", j.vin && j.vinCheck !== "verified" && j.vinCheck !== "unread" && "the VIN"].filter(Boolean);
+    const wrong = [!settled(j.startCheck) && "the starting miles", j.vin && j.vinCheck !== "verified" && j.vinCheck !== "unread" && "the VIN"].filter(Boolean);
     if (wrong.length) {
       const r = await pop({ title: "Fix this first?", text: `${esc(wrong.join(" and ").replace(/^t/, "T"))} didn't match the photo. Once you finish, the record locks and says <b>Not verified</b>.`,
         buttons: [{ text: "Go back and fix it", cls: "gold", value: false }, { text: "Finish anyway", cls: "ghost", value: true }] });
@@ -1237,7 +1274,7 @@ ${body}</main></body></html>`;
     const a = await Cam.shoot(j, "after", { min: 1 });
     if (!a) return this.job(id);
     await pop({ title: "Ending odometer", text: "Last one: a photo of the odometer now." });
-    const o = await Cam.shoot(j, "odo_end", { min: 1, max: 1 });
+    const o = await retake(j, "odo_end");
     if (!o) return this.job(id);
     const m = await milesWithCheck(j, "odo_end", "Ending miles", j.startMiles, "This job started at");
     j.endMiles = m.miles; j.endCheck = m.check;
@@ -1267,8 +1304,10 @@ ${body}</main></body></html>`;
       el.style.display = "flex";
       return;
     }
+    const job = await DB.get("jobs", p.jobId);
     el.innerHTML = `<img src="${u}" alt="">
       <div class="info">${esc(KINDS[p.kind].name)} · ${fmt(p.takenAt)}${p.geo ? "<br>Location saved on this phone only. It is never shared." : ""}<br>Fingerprint ${esc(p.hash.slice(0, 16))}…</div>
+      ${job && !job.closedAt ? `<button class="btn ghost" style="max-width:300px" onclick="App.redo('${p.id}')">Retake this photo</button>` : ""}
       <button class="btn gold" style="max-width:300px" onclick="document.getElementById('view').style.display='none'">Close</button>`;
     el.style.display = "flex";
   },
