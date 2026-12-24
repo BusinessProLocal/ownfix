@@ -58,6 +58,8 @@
   .car { padding:0; overflow:hidden; border:2px solid var(--text); margin-top:0; }
   .carpic { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:7px; width:100%; height:150px; border:none; padding:0; cursor:pointer; background:linear-gradient(135deg,#2c4f8f,#16305f); color:#fff; font:inherit; font-size:15px; }
   .carpic img { width:100%; height:100%; object-fit:cover; display:block; }
+  .cars { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:0 0 10px; } .cars button { min-width:0; min-height:48px; padding:8px; border:2px solid var(--text); border-radius:10px; background:#fff; color:var(--text); font:500 16px/1.2 var(--head); overflow-wrap:anywhere; cursor:pointer; }
+  .cars button[aria-pressed=true] { background:var(--text); color:#fff; } .addcar { display:block; margin:-4px auto 0; }
   .carname { font:700 23px/1.2 var(--head); padding:11px 10px 0; overflow-wrap:anywhere; }
   .carsub { padding:3px 10px 9px; font-size:15px; color:var(--dim); }
   .link { background:none; border:none; padding:9px 6px; font:inherit; color:#a50b24; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
@@ -169,8 +171,8 @@
 
 <script src="checks.js?v=7"></script>
 <script src="joblist.js?v=7"></script>
-<script src="backup.js?v=7"></script>
-<script src="sync.js?v=10"></script>
+<script src="backup.js?v=8"></script>
+<script src="sync.js?v=11"></script>
 <script src="app.js?v=15"></script>
 </body>
 </html>

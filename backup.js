@@ -4,9 +4,9 @@
 (function (root) {
   const MAGIC = "TWBACKUP1", HEAD = MAGIC.length + 10;
 
-  function pack({ vehicle, jobs, photos, madeAt }) {
+  function pack({ vehicle, vehicle2, jobs, photos, madeAt }) {
     const items = photos.map(({ blob, ...rest }) => ({ ...rest, size: blob.size, type: blob.type }));
-    const list = new Blob([JSON.stringify({ version: 1, madeAt, vehicle, jobs, items })]);
+    const list = new Blob([JSON.stringify({ version: 1, madeAt, vehicle, vehicle2, jobs, items })]);
     return new Blob([MAGIC, String(list.size).padStart(10, "0"), list, ...photos.map(p => p.blob)], { type: "application/octet-stream" });
   }
 

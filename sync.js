@@ -2,7 +2,9 @@
 // The phone stays in charge: everything works with no signal, and nothing here ever holds up a job.
 // What never leaves the phone: videos, and any location (including older photos that have it printed on them).
 (function (root) {
-  const KEY = "tw_online", PIC = "vehicle-photo";
+  const KEY = "tw_online";
+  // 12/24 (Tom): two cars. Each has its own place on the phone, its own picture and its own place online.
+  const CARS = [{ n: 0, pic: "vehicle-photo", field: "vehicle", path: "/vehicle" }, { n: 1, pic: "vehicle-photo-2", field: "vehicle2", path: "/vehicle/2" }];
   const lsGet = (k, d) => { try { return JSON.parse(root.localStorage.getItem(k)) || d; } catch (e) { return d; } };
   const lsSet = (k, v) => root.localStorage.setItem(k, JSON.stringify(v));
 
@@ -65,7 +67,7 @@
       let failed = null;
       S.left = ids.length; onChange();
       // the vehicle first: a new phone shows the right car right away
-      try { await vehiclePass(online.vehicle, still); } catch (e) { if (e.offline || e.stopped || e.status === 401) throw e; failed = e; }
+      for (const car of CARS) try { await vehiclePass(car, online[car.field], still); } catch (e) { if (e.offline || e.stopped || e.status === 401) throw e; failed = e; }
       for (const id of ids) {
         try { await one(id, online.jobs[id], gone.has(id), still); }
         catch (e) { if (e.offline || e.stopped || e.status === 401 || e.status === 429) throw e; if (e.status === 409) again = true; else failed = e; }
@@ -126,28 +128,34 @@
       } finally { quiet--; }
       agree(online.rev, mark(pack(await DB.get("jobs", id), await DB.photosFor(id))), online.savedAt);
     }
-    async function vehiclePass(online, still) {
-      const v = vehicle.get(), pic = await DB.get("photos", PIC), known = state().vehicle || "";
+    async function vehiclePass({ n, pic: PIC, field, path }, online, still) {
+      const v = vehicle.get(n), pic = await DB.get("photos", PIC), known = state()[field] || "";
       const hash = pic ? await sha256(pic.blob) : "";
       const say = x => x ? `${x.name}|${x.vin || ""}|${x.hash || ""}` : "";
       const mine = v ? say({ ...v, hash }) : "", theirs = say(online);
-      if (mine === theirs) { if (known !== mine) update(x => { x.vehicle = mine; }); return; }
+      if (mine === theirs) { if (known !== mine) update(x => { x[field] = mine; }); return; }
+      if (!v && online && known === theirs && n) { await call(path, { method: "POST", body: { name: "" } }); return update(x => { x[field] = ""; }); } // taken off on this phone
+      if (v && !online && known === mine && n) { // taken off on the other phone
+        quiet++; try { if (pic) await DB.del("photos", PIC); } finally { quiet--; }
+        vehicle.set(null, n); S.brought++;
+        return update(x => { x[field] = ""; });
+      }
       // typed the car in on a new phone, then signed in: take the picture that's already online
       const newPhone = !known && online && v && !hash && online.name === v.name && (online.vin || "") === (v.vin || "");
       if (online && (!v || mine === known || newPhone)) {
         const blob = online.pic ? await bringPhoto({ id: online.pic, hash: online.hash }) : null;
         still(); quiet++;
         try { if (blob) await DB.put("photos", { id: PIC, jobId: PIC, kind: "vehicle", takenAt: Date.now(), blob }); else if (pic) await DB.del("photos", PIC); } finally { quiet--; }
-        vehicle.set({ name: online.name, vin: online.vin });
+        vehicle.set({ name: online.name, vin: online.vin }, n);
         S.brought++;
-        return update(x => { x.vehicle = theirs; });
+        return update(x => { x[field] = theirs; });
       }
       if (!v) return;
       const id = hash ? `vehicle-${hash.slice(0, 24)}` : "";
       if (id && !(online && online.pic === id)) await sendPhoto(id, pic.blob, hash);
       still();
-      await call("/vehicle", { method: "POST", body: { ...v, pic: id } });
-      update(x => { x.vehicle = mine; });
+      await call(path, { method: "POST", body: { ...v, pic: id } });
+      update(x => { x[field] = mine; });
     }
 
     const api_ = {

@@ -103,3 +103,9 @@ test("no location, ever, and the pages Google Play needs are there (12/24)", () 
   assert.match(app, /href="privacy\.html"[\s\S]*href="delete\.html"/);
 });
 test("it's called the OwnFix Report everywhere (Tom 12/24)", () => assert.doesNotMatch(read("app.js").replace(/^\s*\/\/.*$/gm, ""), /service record/i));
+test("two vehicles: each has its own picture, and jobs, miles and the report go by the picked one (Tom 12/24)", () => {
+  const app = read("app.js"), sync = read("sync.js");
+  assert.match(app, /CAR_KEYS = \["tw_vehicle", "tw_vehicle2"\], CAR_PHOTOS = \["vehicle-photo", "vehicle-photo-2"\]/); // the first car stays where it always was
+  assert.match(app, /function vehicle\(\) \{ return cars\(\)\[carOn\(\)\]; \}/);
+  assert.match(sync, /path: "\/vehicle\/2"/);
+});

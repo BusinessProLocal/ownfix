@@ -25,7 +25,8 @@ const KINDS = {
 const ORDER = ["odo_start", "vin", "before", "during", "video", "receipt", "after", "odo_end"];
 const VIDEO_MAX_SEC = 180; // 3 minutes per clip keeps files phone-sized
 const DAY = 86400000;
-const CAR_PHOTO = "vehicle-photo"; // the picture on the front screen: just for looks, never part of a record
+const CAR_KEYS = ["tw_vehicle", "tw_vehicle2"], CAR_PHOTOS = ["vehicle-photo", "vehicle-photo-2"]; // two cars (Tom 12/24); more comes with the paid plan
+const carPhotoId = () => CAR_PHOTOS[carOn()]; // the picture on the front screen: just for looks, never part of a record
 
 // ---------------- storage (IndexedDB) ----------------
 const DB = {
@@ -466,11 +467,15 @@ Cam.gestures();
 // ---------------- online records ----------------
 const API = "https://business-pro-local.onrender.com/api/truewrench";
 const Sync = window.TWSync.create({ api: API, DB, sha256,
-  vehicle: { get: () => vehicle(), set: v => localStorage.setItem("tw_vehicle", JSON.stringify(v)) },
+  vehicle: { get: n => cars()[n], set: (v, n) => setCar(n, v) },
   onChange: () => App.onlineChanged() });
 
 // ---------------- helpers ----------------
-function vehicle() { try { return JSON.parse(localStorage.getItem("tw_vehicle") || "null"); } catch (e) { return null; } }
+// The cars on this phone, and the one that's picked. vehicle() is always the picked one.
+function cars() { return CAR_KEYS.map(k => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } }); }
+function setCar(n, v) { if (v) localStorage.setItem(CAR_KEYS[n], JSON.stringify(v)); else localStorage.removeItem(CAR_KEYS[n]); }
+function carOn() { const n = localStorage.getItem("tw_car") === "1" ? 1 : 0; return cars()[n] || !cars()[1 - n] ? n : 1 - n; }
+function vehicle() { return cars()[carOn()]; }
 
 function status(job, photos) {
   // photos and videos that stayed on another phone still count: their details came over with the job
@@ -643,12 +648,15 @@ const App = {
     if (!v && !jobs.length && !installed() && !Sync.on() && !localStorage.getItem("tw_hello")) return this.hello();
     let h = "";
     if (deferredInstall) h += `<button class="btn ghost" onclick="App.install()">Install OwnFix on this phone</button>`;
+    const all = cars(), both = !!(all[0] && all[1]);
+    if (both) h += `<div class="cars" role="group" aria-label="Which vehicle">${all.map((c, n) => `<button aria-pressed="${n === carOn()}" onclick="App.pickCar(${n})">${esc(c.name)}</button>`).join("")}</div>`;
     if (v) {
-      const pic = await DB.get("photos", CAR_PHOTO), at = C.lastKnownMiles(jobs, C.keyOf(v));
+      const pic = await DB.get("photos", carPhotoId()), at = C.lastKnownMiles(jobs, C.keyOf(v));
       h += `<div class="card car"><button class="carpic" onclick="App.carPhoto()" aria-label="${pic ? "Change the photo of your vehicle" : "Add a photo of your vehicle"}">${pic ? `<img src="${this.url(pic.blob)}" alt="">`
           : `<svg width="38" height="31" viewBox="0 0 34 28" fill="none" stroke="#fff" stroke-width="2.2" aria-hidden="true"><path d="M3 7h7l3-4h8l3 4h7v18H3z"/><circle cx="17" cy="15.5" r="5.5"/></svg>Add a photo of your vehicle`}</button>
         <div class="carname">${esc(v.name)}</div>
         <div class="carsub">${at != null ? miles(at).replace(" mi", " miles") + " &middot;" : ""}<button class="link" onclick="App.editVehicle()">Change</button></div></div>
+        ${both ? "" : `<button class="link addcar" onclick="App.editVehicle(true)">+ Add a second vehicle</button>`}
         <button class="btn gold go" onclick="App.newJob()">Start a new job</button>`;
     } else h += `<div class="card"><h2>My vehicle</h2><p class="note">Add your vehicle first.</p><button class="btn gold" onclick="App.editVehicle()">Add vehicle</button></div>`;
     if (jobs.length) {
@@ -670,7 +678,7 @@ const App = {
       const show = this.allJobs ? rows : rows.slice(0, 5);
       h += `<h2 class="head">Recent jobs</h2>` + show.map(({ j, s, span, thumb }) => `<button class="jobrow" onclick="App.job('${j.id}')">
         <div class="thumb">${thumb ? `<img src="${this.url(thumb.blob)}" alt="">` : "No photo"}</div>
-        <div><b>${esc(j.title)}</b><small>${j.closedAt ? `${fmtDate(j.closedAt)}${span ? " &middot; " + span : ""}` : `Started ${fmtDate(j.startedAt)}`}</small>${v && C.keyOf(j) !== C.keyOf(v) ? `<small>${esc(j.vehicle)}</small>` : ""}${s.pill}</div></button>`).join("");
+        <div><b>${esc(j.title)}</b><small>${j.closedAt ? `${fmtDate(j.closedAt)}${span ? " &middot; " + span : ""}` : `Started ${fmtDate(j.startedAt)}`}</small>${both || v && C.keyOf(j) !== C.keyOf(v) ? `<small>${esc(j.vehicle)}</small>` : ""}${s.pill}</div></button>`).join("");
       if (rows.length > show.length) h += `<button class="btn ghost" onclick="App.allJobs=true;App.home()">See all ${rows.length} jobs</button>`;
       if (v && jobs.some(j => j.closedAt && C.keyOf(j) === C.keyOf(v))) h += `<button class="btn ghost" onclick="App.record()">OwnFix Report (for selling)</button>`;
     } else {
@@ -831,7 +839,7 @@ const App = {
     }
     const madeAt = Date.now();
     // the private location stays on this phone, so it isn't in the copy either
-    const file = B.pack({ vehicle: vehicle(), jobs, photos: photos.map(({ geo, ...p }) => p), madeAt });
+    const file = B.pack({ vehicle: cars()[0], vehicle2: cars()[1], jobs, photos: photos.map(({ geo, ...p }) => p), madeAt });
     const a = document.createElement("a");
     a.href = this.url(file); a.download = `OwnFix Backup ${new Date(madeAt).toLocaleDateString("sv-SE")}.twbackup`;
     document.body.appendChild(a); a.click(); a.remove();
@@ -865,9 +873,10 @@ const App = {
         await DB.put("jobs", { ...job, restoredAt: Date.now() });
         added++;
       }
-      if (!vehicle() && data.vehicle && data.vehicle.name) {
-        localStorage.setItem("tw_vehicle", JSON.stringify({ name: String(data.vehicle.name), vin: String(data.vehicle.vin || "") }));
-        const pic = data.items.find(item => item.id === CAR_PHOTO);
+      if (!cars().some(Boolean)) for (const [n, c] of [data.vehicle, data.vehicle2].entries()) {
+        if (!c || !c.name) continue;
+        setCar(n, { name: String(c.name), vin: String(c.vin || "") });
+        const pic = data.items.find(item => item.id === CAR_PHOTOS[n]);
         if (pic) { const p = data.photo(pic); await DB.put("photos", { ...p, blob: new Blob([await p.blob.arrayBuffer()], { type: p.blob.type }) }); }
       }
       unbusy();
@@ -883,6 +892,7 @@ const App = {
 
   // The picture of your vehicle on the front screen. It can come from the gallery because it isn't proof of anything.
   carPhoto() {
+    const id = carPhotoId();
     const pick = document.createElement("input");
     pick.type = "file"; pick.accept = "image/*";
     pick.onchange = async () => {
@@ -893,7 +903,7 @@ const App = {
         c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
         c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
         const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.85));
-        await DB.put("photos", { id: CAR_PHOTO, jobId: CAR_PHOTO, kind: "vehicle", takenAt: Date.now(), blob });
+        await DB.put("photos", { id, jobId: id, kind: "vehicle", takenAt: Date.now(), blob });
       } catch (e) { await pop({ title: "Couldn't use that picture", text: "Try a different photo." }); }
       this.home();
     };
@@ -902,12 +912,14 @@ const App = {
 
   async install() { if (!deferredInstall) return; deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; this.home(); },
 
-  async editVehicle() {
-    const v = vehicle() || {};
+  pickCar(n) { localStorage.setItem("tw_car", String(n)); this.home(); },
+  async editVehicle(second) {
+    const n = second ? (cars()[0] ? 1 : 0) : carOn(), v = (!second && cars()[n]) || {}, other = cars()[1 - n];
     let vin = v.vin || "", name = v.name || "";
-    const how = await pop({ title: "Vehicle", text: "Scan the VIN sticker (driver's door) and we'll fill in the vehicle. Or type it in.",
-      buttons: [{ text: "Scan VIN with camera", cls: "gold", value: "scan" }, { text: "Type it in", cls: "ghost", value: "type" }, { text: "Cancel", cls: "ghost", value: false }] });
+    const how = await pop({ title: second ? "Second vehicle" : "Vehicle", text: "Scan the VIN sticker (driver's door) and we'll fill in the vehicle. Or type it in.",
+      buttons: [{ text: "Scan VIN with camera", cls: "gold", value: "scan" }, { text: "Type it in", cls: "ghost", value: "type" }, ...(v.name && other ? [{ text: "Take this vehicle off", cls: "danger", value: "off" }] : []), { text: "Cancel", cls: "ghost", value: false }] });
     if (!how.value) return;
+    if (how.value === "off") return this.dropCar(n);
     if (how.value === "scan") {
       const blob = await Cam.grab("VIN sticker");
       if (blob) {
@@ -932,10 +944,26 @@ const App = {
       if (r.value) break;
     }
     const next = { name: a.input, vin };
+    if (other && C.keyOf(other) === C.keyOf(next)) { await pop({ title: "You already have that one", text: `${esc(other.name)} is already on this phone.` }); return; }
     // a different vehicle doesn't keep the old one's picture (fixing the name or adding the VIN does)
-    if (v.name && v.name !== next.name && (v.vin || "") !== vin) await DB.del("photos", CAR_PHOTO);
-    localStorage.setItem("tw_vehicle", JSON.stringify(next));
-    this.home();
+    if (v.name && v.name !== next.name && (v.vin || "") !== vin) await DB.del("photos", CAR_PHOTOS[n]);
+    setCar(n, next); Sync.touched();
+    this.pickCar(n);
+  },
+  // Sold it, or typed it in wrong. Its jobs always stay.
+  async dropCar(n) {
+    const c = cars()[n];
+    const r = await pop({ title: `Take off ${esc(c.name)}?`, text: "Its jobs and photos stay saved. If you're selling it, share its OwnFix Report first.",
+      buttons: [{ text: "Keep it", cls: "gold", value: false }, { text: "Take it off", cls: "danger", value: true }] });
+    if (!r.value) return;
+    await DB.del("photos", CAR_PHOTOS[n]);
+    if (!n) { // the second one moves up
+      const pic = await DB.get("photos", CAR_PHOTOS[1]);
+      if (pic) { await DB.put("photos", { ...pic, id: CAR_PHOTOS[0], jobId: CAR_PHOTOS[0] }); await DB.del("photos", CAR_PHOTOS[1]); }
+      setCar(0, cars()[1]);
+    }
+    setCar(1, null); Sync.touched();
+    this.pickCar(0);
   },
 
   // 12/16 (Tom): pick the job, don't type it. The typed search and "my own job" are still there.
