@@ -81,3 +81,10 @@ test("the app lives at its own address with the white-circle icon (12/24)", () =
   assert.ok(m.icons.every(i => i.src.endsWith("?v=5") && fs.existsSync(path.join(dir, i.src.split("?")[0]))));
   for (const f of read("sw.js").match(/const FILES = (\[.*\]);/)[1].match(/"[^"]+"/g)) assert.ok(fs.existsSync(path.join(dir, JSON.parse(f).split("?")[0])), f);
 });
+test("the camera zooms with two fingers or - and +, and the photo is what the screen shows (Tom 12/24)", () => {
+  const app = read("app.js"), html = read("index.html");
+  assert.match(html, /id="zoomOut"[\s\S]*id="zoomTxt"[\s\S]*id="zoomIn"/);
+  assert.match(html, /#cam \{ height:100dvh; overflow:hidden; touch-action:none; \}/);
+  assert.equal((app.match(/this\.paint\(/g) || []).length, 3, "photos, videos and the VIN scan all go through the zoom");
+  assert.match(app, /Date\.now\(\) - this\.pinchedAt < 500/);
+});

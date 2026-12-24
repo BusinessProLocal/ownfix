@@ -216,13 +216,63 @@ const Cam = {
     try { this.stream = await navigator.mediaDevices.getUserMedia({ video, audio }); }
     catch (e) { if (!audio) throw e; this.stream = await navigator.mediaDevices.getUserMedia({ video, audio: false }); }
     $("video").srcObject = this.stream;
+    $("camAim").style.display = "none"; // only the miles and VIN photos turn it on
+    this.lens();
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         p => { Cam.geo = { lat: +p.coords.latitude.toFixed(5), lng: +p.coords.longitude.toFixed(5) }; },
         () => {}, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
     }
   },
+  // ---- zoom (12/24, Tom): two fingers, or the - and + under the button. Uses the phone's own zoom as far as it goes, then enlarges the picture.
+  zoom: 1, max: 5, close: 1, hw: null, pinchedAt: 0, waiting: null, moving: false,
+  lens() {
+    this.hw = null;
+    try {
+      const t = this.stream.getVideoTracks()[0], caps = t.getCapabilities ? t.getCapabilities() : {}, q = caps.zoom;
+      if (q && q.max > q.min) { const base = q.min <= 1 ? Math.min(1, q.max) : q.min; if (q.max / base > 1.05) this.hw = { track: t, base, max: q.max / base }; }
+      if ((caps.focusMode || []).includes("continuous")) t.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+    } catch (e) { this.hw = null; }
+    this.max = this.hw ? Math.min(10, Math.max(5, this.hw.max)) : 5;
+    this.setZoom(1);
+  },
+  setZoom(z) {
+    this.zoom = Math.max(1, Math.min(this.max, z));
+    const far = this.hw ? Math.min(this.zoom, this.hw.max) : 1;
+    this.close = this.zoom / far;
+    $("video").style.transform = this.close > 1.001 ? `scale(${this.close})` : "";
+    $("zoomTxt").textContent = `${this.zoom.toFixed(1).replace(".0", "")}x`;
+    $("zoomOut").disabled = this.zoom <= 1; $("zoomIn").disabled = this.zoom >= this.max;
+    if (this.hw) { this.waiting = far; this.moveLens(); }
+  },
+  // one request at a time, always finishing on the newest one
+  async moveLens() {
+    if (this.moving) return; this.moving = true;
+    try {
+      while (this.waiting != null && this.hw) {
+        const hw = this.hw, z = this.waiting; this.waiting = null;
+        try { await hw.track.applyConstraints({ advanced: [{ zoom: hw.base * z }] }); }
+        catch (e) { if (this.hw === hw && this.stream) { this.hw = null; this.max = 5; this.setZoom(this.zoom); } }
+      }
+    } finally { this.moving = false; }
+  },
+  stepZoom(up) { const z = this.zoom; this.setZoom(up ? (z < 1.95 ? Math.floor(z * 2 + 0.01) / 2 + 0.5 : Math.floor(z + 0.01) + 1) : (z <= 2.01 ? Math.ceil(z * 2 - 0.01) / 2 - 0.5 : Math.ceil(z - 0.01) - 1)); },
+  gestures() {
+    const cam = $("cam"), gap = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    let from = 0, at = 1;
+    cam.addEventListener("touchstart", e => { if (e.touches.length === 2) { from = gap(e); at = this.zoom; this.pinchedAt = Date.now(); e.preventDefault(); } }, { passive: false });
+    cam.addEventListener("touchmove", e => { if (e.touches.length === 2 && from) { this.setZoom(at * gap(e) / from); this.pinchedAt = Date.now(); e.preventDefault(); } }, { passive: false });
+    cam.addEventListener("touchend", e => { if (from) this.pinchedAt = Date.now(); if (e.touches.length < 2) from = 0; });
+    cam.addEventListener("click", e => { if (Date.now() - this.pinchedAt < 500) { e.stopPropagation(); e.preventDefault(); } }, true); // letting go of a pinch never takes a photo
+    $("zoomOut").onclick = () => this.stepZoom(false); $("zoomIn").onclick = () => this.stepZoom(true);
+  },
+  // What's on the screen is what goes in the photo.
+  paint(g, W, H) {
+    const v = $("video"), w = v.videoWidth || W, h = v.videoHeight || H, k = this.close;
+    g.drawImage(v, (w - w / k) / 2, (h - h / k) / 2, w / k, h / k, 0, 0, W, H);
+  },
   stop() {
+    this.hw = null; this.waiting = null; $("video").style.transform = "";
     if (this.stream) this.stream.getTracks().forEach(t => t.stop());
     this.stream = null; $("video").srcObject = null;
   },
@@ -233,7 +283,7 @@ const Cam = {
     const strip = Math.round(H * 0.11);
     c.width = W; c.height = H + strip;
     const g = c.getContext("2d");
-    g.drawImage(v, 0, 0, W, H);
+    this.paint(g, W, H);
     const now = Date.now();
     g.fillStyle = "#00153c"; g.fillRect(0, H, W, strip);
     g.fillStyle = "#c8102e"; g.fillRect(0, H, W, Math.max(2, strip * 0.04));
@@ -275,7 +325,7 @@ const Cam = {
       c.width = W; c.height = H + strip;
       let raf = 0;
       const draw = () => {
-        g.drawImage(v, 0, 0, W, H);
+        this.paint(g, W, H);
         g.fillStyle = "#00153c"; g.fillRect(0, H, W, strip);
         g.fillStyle = "#c8102e"; g.fillRect(0, H, W, Math.max(2, strip * 0.04));
         g.textAlign = "center"; g.textBaseline = "middle";
@@ -344,7 +394,7 @@ const Cam = {
         await pop({ title: "Camera blocked", text: "OwnFix needs the camera. Tap the lock icon by the web address, turn Camera on, then try again." });
         return res(null);
       }
-      $("camLbl").textContent = label; $("camCount").textContent = "Fill the screen with it, then tap anywhere";
+      $("camLbl").textContent = label; $("camCount").textContent = "Pinch to zoom until it fills the screen, then tap";
       $("camDone").style.opacity = ".4";
       $("cam").style.display = "flex";
       const close = (b) => {
@@ -355,7 +405,7 @@ const Cam = {
       $("shutter").onclick = $("video").onclick = async () => {
         const v = $("video"), c = $("canvas");
         c.width = v.videoWidth || 1280; c.height = v.videoHeight || 720;
-        c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+        this.paint(c.getContext("2d"), c.width, c.height);
         close(await new Promise(r => c.toBlob(r, "image/jpeg", 0.9)));
       };
       $("camDone").onclick = () => {};
@@ -377,7 +427,7 @@ const Cam = {
       const aim = { odo_start: "Put the miles in this box", odo_end: "Put the miles in this box", vin: "Put the VIN in this box" }[kind];
       $("camAim").style.display = aim ? "block" : "none"; $("camAimTxt").textContent = aim || "";
       const upd = () => {
-        cnt.textContent = taken ? `${taken} taken` : "Tap anywhere to take it";
+        cnt.textContent = taken ? `${taken} taken` : "Pinch to zoom, tap to take it";
         done.style.opacity = taken >= min ? "1" : ".4";
       };
       upd();
@@ -398,6 +448,8 @@ const Cam = {
     });
   },
 };
+
+Cam.gestures();
 
 // ---------------- online records ----------------
 const API = "https://business-pro-local.onrender.com/api/truewrench";
