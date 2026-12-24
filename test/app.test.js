@@ -78,6 +78,6 @@ test("the app lives at its own address with the white-circle icon (12/24)", () =
   assert.equal(read("CNAME").trim(), "ownfixapp.com");
   const m = JSON.parse(read("manifest.json"));
   assert.equal(m.start_url, "./");
-  assert.ok(m.icons.every(i => i.src.endsWith("?v=4") && fs.existsSync(path.join(dir, i.src.split("?")[0]))));
+  assert.ok(m.icons.every(i => i.src.endsWith("?v=5") && fs.existsSync(path.join(dir, i.src.split("?")[0]))));
   for (const f of read("sw.js").match(/const FILES = (\[.*\]);/)[1].match(/"[^"]+"/g)) assert.ok(fs.existsSync(path.join(dir, JSON.parse(f).split("?")[0])), f);
 });

@@ -1122,7 +1122,7 @@ const App = {
         <details><summary>Fingerprints (${ph.length + (j.away || []).length})</summary><p class="fp">${ph.concat(j.away || []).map(p => `${esc(KINDS[p.kind].name)} ${fmt(p.takenAt)}: ${esc(p.hash || "")}`).join("<br>")}</p></details>
       </section>`;
     }
-    const logo = await fetch("logo-word.png?v=2").then(r => r.blob()).then(b => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); })).catch(() => "");
+    const logo = await fetch("logo-word.png?v=3").then(r => r.blob()).then(b => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); })).catch(() => "");
     const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>OwnFix Service Record - ${esc(v.name)}</title><style>body{margin:0;background:#f3f5f9;color:#0a1c3f;font-family:Arial,sans-serif;text-align:center}
 header{background:#00153c;color:#fff;border-bottom:5px solid #c8102e;padding:14px}h1{margin:0 0 6px}h1 img{width:100%;max-width:420px;border:0;border-radius:0}main{max-width:700px;margin:0 auto;padding:12px}
