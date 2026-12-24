@@ -1,0 +1,111 @@
+// OwnFix v4 checks (12/17, Tom): odometer/VIN photo reading rules, miles can't go down, tool links.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const C = require("../checks.js");
+
+test("odometer: typed miles found in the photo = match", () => {
+  assert.equal(C.odometerCheck("ODO 87,412 mi\nTRIP A 312.4", 87412, true).result, "match");
+  assert.equal(C.odometerCheck("087412", "87412", true).result, "match");
+});
+test("odometer: a laptop picture (no numbers) is kicked back", () => {
+  assert.equal(C.odometerCheck("", 87412, true).result, "nodigits");
+  assert.equal(C.odometerCheck("Dell  ESC  F2", 87412, true).result, "nodigits");
+});
+test("odometer: numbers that don't match what was typed", () => {
+  const r = C.odometerCheck("ODO 87412", 78412, true);
+  assert.equal(r.result, "nomatch");
+  assert.deepEqual(r.seen, ["87412"]);
+});
+test("odometer: reader couldn't run = unread, never blocks", () => {
+  assert.equal(C.odometerCheck("", 87412, false).result, "unread");
+});
+test("miles can't go down: last known miles for the same vehicle only", () => {
+  const jobs = [
+    { id: "a", vin: "5J8YD7H52LL000001", vehicle: "2020 Acura MDX", startMiles: 80000, endMiles: 80012 },
+    { id: "b", vin: "", vehicle: "2012 GMC Sierra", startMiles: 150000, endMiles: 150010 },
+    { id: "c", vin: "5J8YD7H52LL000001", vehicle: "2020 Acura MDX", startMiles: 87400, endMiles: null },
+  ];
+  assert.equal(C.lastKnownMiles(jobs, C.keyOf({ vin: "5J8YD7H52LL000001" }), "zzz"), 87400);
+  assert.equal(C.lastKnownMiles(jobs, C.keyOf({ vin: "5J8YD7H52LL000001" }), "c"), 80012);
+  assert.equal(C.lastKnownMiles(jobs, C.keyOf({ vehicle: "2012 GMC Sierra" }), "x"), 150010);
+  assert.equal(C.lastKnownMiles([], "vin:X", "x"), null);
+});
+test("VIN check digit", () => {
+  assert.equal(C.vinCheckDigitOk("1M8GDM9AXKP042788"), true);  // standard textbook example
+  assert.equal(C.vinCheckDigitOk("1M8GDM9A1KP042788"), false);
+  assert.equal(C.vinCheckDigitOk("1M8GDM9AXKP04278"), false);  // 16 characters
+});
+test("VIN: found in messy reader text (O for 0, spaces) and matched to the car on file", () => {
+  const text = "VEHICLE IDENT NO\n1M8GDM9AXKP O42788\nMFD BY";
+  assert.ok(C.findVins(text).includes("1M8GDM9AXKP042788"));
+  assert.equal(C.vinCheck(text, "1M8GDM9AXKP042788", true).result, "match");
+});
+test("VIN: a different car's VIN is flagged; nothing readable = noread; no signal = unread", () => {
+  assert.equal(C.vinCheck("1M8GDM9AXKP042788", "5YJSA1E26HF000001", true).result, "other");
+  assert.equal(C.vinCheck("glare glare", "1M8GDM9AXKP042788", true).result, "noread");
+  assert.equal(C.vinCheck("", "1M8GDM9AXKP042788", false).result, "unread");
+});
+test("tools: Amazon search link per tool, and tools used before on the same job", () => {
+  assert.match(C.amazonLink("10mm socket"), /^https:\/\/www\.amazon\.com\/s\?k=10mm%20socket/);
+  if (!C.AMAZON_TAG) assert.doesNotMatch(C.amazonLink("x"), /tag=/);
+  const jobs = [
+    { id: "1", title: "Transmission fluid change", tools: ["fluid pump", "drain pan"] },
+    { id: "2", title: "transmission  fluid change!", tools: ["drain pan", "3/8 ratchet"] },
+    { id: "3", title: "Oil change", tools: ["oil filter wrench"] },
+  ];
+  assert.deepEqual(C.toolsUsedBefore(jobs, "Transmission fluid change", "9"), ["drain pan", "fluid pump", "3/8 ratchet"]);
+});
+test("safety reminder covers the five things Tom listed", () => {
+  const all = C.SAFETY.join(" ").toLowerCase();
+  for (const w of ["cool", "jack stands", "chocks", "battery", "glasses"]) assert.ok(all.includes(w), w);
+});
+
+test("badges (Tom 12/24): photos being there isn't enough, the miles and VIN have to match", () => {
+  const has = (...kinds) => k => kinds.includes(k) ? 1 : 0, all = { closedAt: 5, vin: "1M8GDM9AXKP042788", startCheck: "verified", endCheck: "verified", vinCheck: "verified" };
+  const g = (over, kinds = ["receipt", "during"], missing = []) => C.grade({ ...all, ...over }, has(...kinds), missing).grade;
+  assert.equal(g({}), "gold");
+  assert.equal(g({}, ["receipt", "video"]), "gold");
+  assert.equal(g({}, ["during"]), "solid"); // no receipt
+  assert.equal(g({}, ["receipt"]), "solid"); // nothing from during the work
+  for (const bad of [{ startCheck: "notverified" }, { endCheck: "notverified" }, { vinCheck: "notverified" }, { vinCheck: undefined }, { vin: "" }, { startCheck: undefined }]) assert.equal(g(bad), "notverified");
+  assert.equal(g({ endCheck: "unread" }), "waiting");
+  assert.equal(g({ endCheck: "unread", vinCheck: "notverified" }), "notverified");
+  assert.equal(g({}, [], ["After photos"]), "incomplete");
+  assert.equal(g({ closedAt: null }), "open");
+});
+test("miles that jump too far get a question", () => {
+  assert.equal(C.bigJump(1000, 100000, true), true);
+  assert.equal(C.bigJump(98500, 98503, true), false);
+  assert.equal(C.bigJump(98500, 120000, false), false);
+  assert.equal(C.bigJump(null, 98500, false), false);
+});
+
+test("odometer: split digits on one line still match; a photo full of specks never does (Tom 12/24)", () => {
+  assert.equal(C.odometerCheck("ODO 98-702 mi\nTRIP 312.4", 98702, true).result, "match");
+  assert.equal(C.odometerCheck("9 8 7 0 2", 98702, true).result, "match");
+  assert.notEqual(C.odometerCheck("3 53 5 98 7 02 21 5 2 7 5 0 07 4 2 2 24", 98702, true).result, "match");
+  assert.notEqual(C.odometerCheck("80 1000 0\n5 3 1", 5310, true).result, "match");
+});
+test("odometer: a digit left off is never a match, and Tom's MDX dash reads (12/24)", () => {
+  const mdx = "2\n\n7\n\n40\n\n20\n\n62\n\n112348\n";
+  assert.equal(C.odometerCheck(mdx, 112348, true).result, "match");
+  for (const wrong of [12348, 11234, 112349, 112384, 212348, 1123]) {
+    assert.equal(C.odometerCheck(mdx, wrong, true).result, "nomatch", String(wrong));
+    assert.equal(C.odometerCheck("8 1 12348", wrong, true).result, "nomatch", String(wrong));
+  }
+  assert.equal(C.odometerCheck("8 1 12348", 112348, true).result, "match");
+  assert.equal(C.odometerCheck("62 112348", 112348, true).result, "match");
+  assert.equal(C.odometerCheck("112,348 miles", 112348, true).result, "match");
+});
+test("odometer: a later look that skips the first digit can't pass a wrong number (12/24)", () => {
+  const good = C.milesMatcher(12348);
+  assert.equal(good("62 112348"), false);
+  assert.equal(good("12348"), false);
+  assert.equal(C.milesMatcher(12348)("12,348"), true);
+  assert.equal(C.milesMatcher(112348)("62 112348"), true);
+});
+test("the camera shows an aiming box for the miles and the VIN, and the reader looks inside it (12/24)", () => {
+  const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8");
+  assert.match(app, /odo_start: "Put the miles in this box", odo_end: "Put the miles in this box", vin: "Put the VIN in this box"/);
+  assert.match(app, /await this\.zoomIn\(blob, area, wide, crisp\)/);
+});

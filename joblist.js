@@ -1,0 +1,90 @@
+// OwnFix job list (12/16, Tom): pick the job instead of typing it. Tools are only suggestions;
+// the owner taps the ones he really used. Plain data + logic, shared by the app and the tests.
+(function (root) {
+  const LIST = [
+    ["Fluids", [
+      ["Oil and filter change", "Drain pan, Oil filter wrench, Socket set, Torque wrench, Funnel"],
+      ["Transmission fluid change", "Drain pan, Fluid pump, Socket set, Torque wrench, Funnel"],
+      ["Differential fluid change", "Drain pan, Fluid pump, Socket set, Torque wrench"],
+      ["Transfer case fluid change", "Drain pan, Fluid pump, Socket set, Torque wrench"],
+      ["Coolant flush", "Drain pan, Funnel, Pliers, Screwdriver set"],
+      ["Brake fluid flush", "Brake bleeder kit, Line wrench set, Jack stands, Lug wrench"],
+      ["Power steering fluid change", "Fluid pump, Drain pan, Funnel, Pliers"]
+    ]],
+    ["Brakes", [
+      ["Front brake pads and rotors", "C-clamp or piston tool, Socket set, Torque wrench, Jack stands, Lug wrench"],
+      ["Rear brake pads and rotors", "Piston wind-back tool, Socket set, Torque wrench, Jack stands, Lug wrench"],
+      ["Brake caliper replacement", "Brake bleeder kit, Line wrench set, Socket set, Torque wrench, Jack stands"],
+      ["Brake line replacement", "Line wrench set, Flaring tool, Brake bleeder kit, Jack stands"]
+    ]],
+    ["Engine", [
+      ["Spark plugs", "Spark plug socket, Socket extension set, Torque wrench, Gap tool"],
+      ["Ignition coils", "Socket set, Socket extension set, Torque wrench"],
+      ["Engine air filter", "Screwdriver set, Socket set"],
+      ["Serpentine belt", "Belt tool, Socket set, Breaker bar"],
+      ["Timing belt and water pump", "Socket set, Breaker bar, Torque wrench, Belt tool, Drain pan"],
+      ["Thermostat", "Socket set, Pliers, Drain pan, Gasket scraper"],
+      ["Radiator replacement", "Socket set, Pliers, Drain pan, Funnel"],
+      ["Valve cover gasket", "Socket set, Torque wrench, Gasket scraper"],
+      ["Oxygen sensor", "Oxygen sensor socket, Breaker bar, Penetrating oil, Code reader"]
+    ]],
+    ["Electrical", [
+      ["Battery replacement", "10mm wrench, Terminal cleaner, Socket set"],
+      ["Alternator replacement", "Socket set, Belt tool, Multimeter, Torque wrench"],
+      ["Starter replacement", "Socket set, Socket extension set, Jack stands, Multimeter"],
+      ["Headlight or bulb replacement", "Screwdriver set, Gloves, Trim tool set"]
+    ]],
+    ["Suspension and tires", [
+      ["Tire rotation", "Jack, Jack stands, Lug wrench, Torque wrench"],
+      ["Shocks or struts", "Spring compressor, Socket set, Breaker bar, Torque wrench, Jack stands"],
+      ["Ball joint", "Ball joint press, Socket set, Breaker bar, Torque wrench, Jack stands"],
+      ["Tie rod end", "Tie rod puller, Wrench set, Torque wrench, Jack stands"],
+      ["Wheel bearing or hub", "Axle nut socket, Breaker bar, Torque wrench, Jack stands"],
+      ["CV axle", "Axle nut socket, Pry bar, Breaker bar, Torque wrench, Jack stands"],
+      ["Sway bar links", "Wrench set, Socket set, Jack stands"]
+    ]],
+    ["Exhaust, body and inside", [
+      ["Exhaust or muffler", "Socket set, Penetrating oil, Reciprocating saw, Jack stands"],
+      ["Rust repair", "Grinder, Wire brush, Safety glasses, Respirator"],
+      ["Cabin air filter", "Screwdriver set, Trim tool set"],
+      ["Wiper blades", ""],
+      ["Window regulator", "Trim tool set, Socket set, Screwdriver set"]
+    ]]
+  ];
+  const clean = s => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const ALL = LIST.flatMap(([group, jobs]) => jobs.map(([title, tools]) => ({ group, title, tools: tools ? tools.split(", ") : [] })));
+
+  // Every word typed has to show up in the job (or its group), in any order: "rear pads", "fluid trans".
+  function search(typed) {
+    const words = clean(typed).split(" ").filter(Boolean);
+    return ALL.filter(job => words.every(w => clean(job.title + " " + job.group).includes(w)));
+  }
+  // "Transmission fluid change, front and rear" still finds the transmission job's tools.
+  function toolsFor(title) {
+    const t = clean(title);
+    const hit = ALL.filter(job => t.startsWith(clean(job.title))).sort((a, b) => b.title.length - a.title.length)[0];
+    return hit ? hit.tools : [];
+  }
+  // Time from the first before photo to the first after photo: nobody types it, the stamps say it.
+  function workSpan(photos) {
+    const first = kind => (photos || []).filter(p => p.kind === kind).map(p => p.takenAt).sort((a, b) => a - b)[0];
+    const from = first("before"), to = first("after");
+    return from && to && to > from ? to - from : null;
+  }
+  function spanText(ms) {
+    if (!(ms > 0)) return "";
+    const min = Math.max(1, Math.round(ms / 60000));
+    if (min < 60) return `${min} min`;
+    if (min < 1440) return `${Math.floor(min / 60)} hr${min % 60 ? ` ${min % 60} min` : ""}`;
+    const days = Math.floor(min / 1440), hours = Math.round((min % 1440) / 60);
+    return `${days} day${days > 1 ? "s" : ""}${hours ? ` ${hours} hr` : ""}`;
+  }
+  // Front-screen gauge: how far along to the next mark (5, 10, 25, 50, 100...)
+  function gaugeFill(n) {
+    const next = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000].find(x => n < x) || n || 1;
+    return Math.max(0, Math.min(1, n / next));
+  }
+  const api = { LIST, ALL, search, toolsFor, workSpan, spanText, gaugeFill, clean };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.TWJobs = api;
+})(typeof self !== "undefined" ? self : this);

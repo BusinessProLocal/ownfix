@@ -1,0 +1,153 @@
+// OwnFix checks — plain logic shared by the app and the tests (no screen code here).
+// 12/17 (Tom): the app reads the odometer and VIN photos itself, so a picture of a laptop
+// (or of somebody else's car) can't pass as proof. Miles have to go up from the last job.
+(function (root) {
+  // Amazon Associates tag. Empty until Tom joins Amazon Associates; links still work without it.
+  const AMAZON_TAG = "";
+
+  // ---------- odometer ----------
+  // What the photo says vs. what was typed.
+  //  "match"    the typed miles appear in the photo
+  //  "nomatch"  the photo has numbers, but not the typed miles
+  //  "nodigits" no numbers at all in the photo (a laptop, a wall, a blurry shot)
+  //  "unread"   the reader couldn't run (no signal the first time, old phone)
+  function odometerCheck(ocrText, typedMiles, readerRan) {
+    if (!readerRan) return { result: "unread", seen: [] };
+    const typed = String(typedMiles == null ? "" : typedMiles).replace(/\D/g, "");
+    const text = String(ocrText || "");
+    const groups = (text.match(/\d[\d,. ]*\d|\d/g) || [])
+      .map(g => g.replace(/[^\d]/g, ""))
+      .filter(g => g.length >= 1);
+    const seen = [...new Set(groups.filter(g => g.length >= 3))].slice(0, 4);
+    if (!groups.some(g => g.length >= 3)) return { result: "nodigits", seen: [] };
+    if (!typed) return { result: "nomatch", seen };
+    // Digits split apart on one line still count ("98 7 02"), but the number has to be whole:
+    // 12,348 typed for 112,348 on the dash is not a match (12/24).
+    const bare = x => x.replace(/^0+(?=\d)/, ""), want = bare(typed);
+    const hit = text.split(/\n+/).some(line => {
+      const bits = line.replace(/(\d)[,.](?=\d{3}(?!\d))/g, "$1").split(/[^\d]+/).filter(Boolean);
+      const few = bits.join("").length <= typed.length + 5; // a line full of specks can't be pieced together into a number
+      // a lone digit just before a 5-digit number is probably its first digit read apart ("1 12348")
+      return bits.some((_, i) => { if (typed.length < 6 && i && /^[1-9]$/.test(bits[i - 1])) return false; let run = ""; for (let k = i; k < bits.length && run.length < typed.length && (k === i || few); k++) { run += bits[k]; if (bare(run) === want) return true; } return false; });
+    });
+    return { result: hit ? "match" : "nomatch", seen };
+  }
+
+  // The reader looks several times. If any look saw the same number with one more digit in front (112,348 when
+  // 12,348 was typed), a later look that skipped that digit can't pass it.
+  function milesMatcher(typedMiles) {
+    const typed = String(typedMiles == null ? "" : typedMiles).replace(/\D/g, "");
+    let longer = false;
+    return text => {
+      if (typed.length === 5 && new RegExp(`(^|\\D)[1-9]${typed}(?!\\d)`).test(String(text || "").replace(/(\d)[,.](?=\d{3}(?!\d))/g, "$1"))) longer = true;
+      return !longer && odometerCheck(text, typed, true).result === "match";
+    };
+  }
+
+  // Highest miles on record for this vehicle from earlier jobs (start or finish).
+  function lastKnownMiles(jobs, vehicleKey, skipJobId) {
+    let best = null;
+    for (const j of jobs || []) {
+      if (!j || j.id === skipJobId) continue;
+      if (vehicleKey && keyOf(j) !== vehicleKey) continue;
+      for (const m of [j.startMiles, j.endMiles]) {
+        if (typeof m === "number" && !isNaN(m) && (best == null || m > best)) best = m;
+      }
+    }
+    return best;
+  }
+  // Jobs belong to a vehicle by VIN when there is one, otherwise by name.
+  function keyOf(v) { return v ? (v.vin ? "vin:" + String(v.vin).toUpperCase() : "name:" + String(v.vehicle || v.name || "").toLowerCase().trim()) : ""; }
+
+  // ---------- VIN ----------
+  const VIN_VALUES = { A:1,B:2,C:3,D:4,E:5,F:6,G:7,H:8,J:1,K:2,L:3,M:4,N:5,P:7,R:9,S:2,T:3,U:4,V:5,W:6,X:7,Y:8,Z:9 };
+  const VIN_WEIGHTS = [8,7,6,5,4,3,2,10,0,9,8,7,6,5,4,3,2];
+  function vinCheckDigitOk(vin) {
+    vin = String(vin || "").toUpperCase();
+    if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return false;
+    let sum = 0;
+    for (let i = 0; i < 17; i++) {
+      const c = vin[i];
+      const v = /\d/.test(c) ? Number(c) : VIN_VALUES[c];
+      sum += v * VIN_WEIGHTS[i];
+    }
+    const r = sum % 11;
+    return vin[8] === (r === 10 ? "X" : String(r));
+  }
+  // Finds VINs in what the reader saw. Readers mix up O/0, I/1 and Q/0 — VINs never use I, O or Q.
+  function findVins(ocrText) {
+    const raw = String(ocrText || "").toUpperCase();
+    const lines = raw.split(/\n+/).concat([raw.replace(/\s+/g, "")]);
+    const out = [];
+    for (const line of lines) {
+      const s = line.replace(/[^A-Z0-9]/g, "").replace(/O/g, "0").replace(/[IL](?=\d)/g, "1").replace(/Q/g, "0");
+      for (let i = 0; i + 17 <= s.length; i++) {
+        const c = s.slice(i, i + 17);
+        if (/^[A-HJ-NPR-Z0-9]{17}$/.test(c) && /\d/.test(c) && /[A-Z]/.test(c) && !out.includes(c)) out.push(c);
+      }
+    }
+    return out.sort((a, b) => vinCheckDigitOk(b) - vinCheckDigitOk(a));
+  }
+  //  "match"    the VIN on file is in the photo
+  //  "other"    a different VIN was read (another car?)
+  //  "noread"   no VIN could be read
+  //  "unread"   the reader couldn't run
+  function vinCheck(ocrText, vinOnFile, readerRan) {
+    if (!readerRan) return { result: "unread", seen: [] };
+    const want = String(vinOnFile || "").toUpperCase();
+    const found = findVins(ocrText);
+    const squashed = String(ocrText || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/O/g, "0").replace(/Q/g, "0");
+    if (want && (found.includes(want) || squashed.includes(want) || (want.length === 17 && squashed.includes(want.slice(-8))))) return { result: "match", seen: [want] };
+    if (found.some(vinCheckDigitOk)) return { result: "other", seen: found.filter(vinCheckDigitOk).slice(0, 2) };
+    return { result: "noread", seen: [] };
+  }
+
+  // ---------- badge (12/24, Tom: photos being there isn't enough, they have to match) ----------
+  // has(kind) = how many of that photo; missing = names of the photos it still needs.
+  function grade(job, has, missing) {
+    if (!job.closedAt) return { grade: "open", why: [] };
+    if (missing.length) return { grade: "incomplete", why: missing.map(name => `Missing: ${name.toLowerCase()}`) };
+    const checks = [["Starting miles", job.startCheck], ["Ending miles", job.endCheck], ["VIN", job.vin ? job.vinCheck : "none"]];
+    const bad = checks.filter(([, v]) => v !== "verified" && v !== "unread");
+    if (bad.length) return { grade: "notverified", why: bad.map(([name, v]) => v === "none" ? "No VIN on this vehicle to match" : v ? `${name} didn't match the photo` : `${name} never got checked`) };
+    const wait = checks.filter(([, v]) => v === "unread");
+    if (wait.length) return { grade: "waiting", why: ["The photos get checked when there's a signal"] };
+    const more = [];
+    if (!has("during") && !has("video")) more.push("photos or video of you doing the work");
+    if (!has("receipt")) more.push("a receipt");
+    return more.length ? { grade: "solid", why: [`Gold also needs ${more.join(" and ")}`] } : { grade: "gold", why: [] };
+  }
+  // A jump this big is probably a typo: 1,000 miles inside one job, 50,000 since the last one.
+  const bigJump = (from, to, sameJob) => typeof from === "number" && to - from > (sameJob ? 1000 : 50000);
+
+  // ---------- tools ----------
+  function amazonLink(tool) {
+    const q = encodeURIComponent(String(tool || "").trim());
+    return "https://www.amazon.com/s?k=" + q + (AMAZON_TAG ? "&tag=" + encodeURIComponent(AMAZON_TAG) : "");
+  }
+  // Tools from earlier jobs with the same name (on this phone), most used first.
+  function toolsUsedBefore(jobs, title, skipJobId) {
+    const t = String(title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const count = {};
+    for (const j of jobs || []) {
+      if (!j || j.id === skipJobId || !Array.isArray(j.tools)) continue;
+      const jt = String(j.title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      if (jt !== t) continue;
+      for (const tool of j.tools) count[tool] = (count[tool] || 0) + 1;
+    }
+    return Object.keys(count).sort((a, b) => count[b] - count[a]);
+  }
+
+  // ---------- safety ----------
+  const SAFETY = [
+    "Engine cool? Hot oil and fluids burn.",
+    "Jack stands under the car. Never trust the jack alone.",
+    "Wheel chocks on the wheels that stay down.",
+    "Negative battery cable off for electrical work.",
+    "Protective gear: safety glasses, gloves, and welding gear if you weld.",
+  ];
+
+  const api = { AMAZON_TAG, SAFETY, grade, bigJump, odometerCheck, milesMatcher, lastKnownMiles, keyOf, vinCheckDigitOk, findVins, vinCheck, amazonLink, toolsUsedBefore };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.TWChecks = api;
+})(typeof self !== "undefined" ? self : this);

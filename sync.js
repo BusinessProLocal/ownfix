@@ -1,0 +1,189 @@
+// OwnFix online records (12/24, Tom): a private copy of every job, saved to the owner's account whenever there's signal.
+// The phone stays in charge: everything works with no signal, and nothing here ever holds up a job.
+// What never leaves the phone: videos, and any location (including older photos that have it printed on them).
+(function (root) {
+  const KEY = "tw_online", PIC = "vehicle-photo";
+  const lsGet = (k, d) => { try { return JSON.parse(root.localStorage.getItem(k)) || d; } catch (e) { return d; } };
+  const lsSet = (k, v) => root.localStorage.setItem(k, JSON.stringify(v));
+
+  // which photos go online, and which stay on the phone (only their details go, so the count and fingerprints still show)
+  const staysHome = p => p.kind === "video" || (!p.clean && !!p.geo);
+  const plain = ({ blob, geo, jobId, ...p }) => p;
+  function pack(job, photos) {
+    const list = photos.slice().sort((a, b) => a.takenAt - b.takenAt || (a.id < b.id ? -1 : 1));
+    const { away = [], ...rest } = job;
+    return { job: rest, photos: list.filter(p => !staysHome(p)).map(plain), away: [...list.filter(staysHome).map(plain), ...away] };
+  }
+  // the same job always gives the same words, so "did anything change?" is one comparison
+  const same = v => Array.isArray(v) ? v.map(same) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, same(v[k])])) : v;
+  const mark = packed => { const s = JSON.stringify(same(packed)); let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return s.length + "-" + h; };
+  // what to do with one job: compare the phone, the online copy, and what they agreed on last time
+  function plan({ local, known, online, gone }) {
+    if (gone) return local ? "forget" : "nothing";
+    if (!local) return online ? "bring" : "nothing";
+    if (!online) return "send";
+    const mine = !known || known.mark !== local, theirs = !known || known.rev !== online.rev;
+    if (mine && theirs) return "join";
+    return mine ? "send" : theirs ? "bring" : "nothing";
+  }
+
+  function create({ api, DB, sha256, vehicle, onChange = () => {} }) {
+    let running = null, again = false, timer = 0, quiet = 0;
+    const S = { ready: false, busy: false, left: 0, problem: "", brought: 0 };
+    const state = () => lsGet(KEY, null); // { email, token, jobs: { id: { rev, mark, at } }, vehicle, deleted: [] }
+    const update = fn => { const s = state(); if (s) { fn(s); lsSet(KEY, s); } };
+    async function call(path, { method = "GET", body, raw, type, token } = {}) {
+      const s = state(), t = token || (s && s.token);
+      let r;
+      try {
+        r = await fetch(api + path, { method, headers: { ...(t ? { Authorization: "Bearer " + t } : {}), ...(body || raw ? { "Content-Type": type || "application/json" } : {}) },
+          body: raw || (body ? JSON.stringify(body) : undefined), signal: AbortSignal.timeout ? AbortSignal.timeout(90000) : undefined });
+      } catch (e) { throw Object.assign(new Error("No signal right now."), { offline: true }); }
+      if (r.ok && /^image\//.test(r.headers.get("content-type") || "")) return r.blob();
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok || !out.success) throw Object.assign(new Error(out.error || "Couldn't reach OwnFix. It'll try again."), { status: r.status });
+      return out;
+    }
+    const stop = why => Object.assign(new Error(why || "Signed out"), { stopped: true });
+
+    async function sendPhoto(id, blob, hash) { await call(`/photos/${encodeURIComponent(id)}?sha256=${hash}`, { method: "POST", raw: blob, type: "image/jpeg" }); }
+    async function bringPhoto(p) {
+      const blob = await call(`/photos/${encodeURIComponent(p.id)}`);
+      if (await sha256(blob) !== p.hash) throw new Error("A photo came back changed, so it was left out.");
+      return new Blob([await blob.arrayBuffer()], { type: "image/jpeg" });
+    }
+
+    async function pass() {
+      const s = state(); if (!s) return;
+      const email = s.email, still = () => { const now = state(); if (!now || now.email !== email) throw stop(); };
+      for (const id of s.deleted || []) { await call(`/jobs/${id}/delete`, { method: "POST", body: {} }); update(x => { x.deleted = x.deleted.filter(d => d !== id); delete x.jobs[id]; }); }
+      const online = await call("/record"); still();
+      const gone = new Set(online.gone || []);
+      const mine = (await DB.all("jobs")).sort((a, b) => b.startedAt - a.startedAt);
+      const theirs = Object.entries(online.jobs).sort((a, b) => b[1].job.startedAt - a[1].job.startedAt).map(([id]) => id);
+      const ids = [...new Set([...mine.map(j => j.id), ...theirs])];
+      let failed = null;
+      S.left = ids.length; onChange();
+      // the vehicle first: a new phone shows the right car right away
+      try { await vehiclePass(online.vehicle, still); } catch (e) { if (e.offline || e.stopped || e.status === 401) throw e; failed = e; }
+      for (const id of ids) {
+        try { await one(id, online.jobs[id], gone.has(id), still); }
+        catch (e) { if (e.offline || e.stopped || e.status === 401 || e.status === 429) throw e; if (e.status === 409) again = true; else failed = e; }
+        S.left--; onChange();
+      }
+      if (failed) throw failed;
+    }
+    async function one(id, online, gone, still) {
+      const job = await DB.get("jobs", id), photos = job ? await DB.photosFor(id) : [];
+      const known = (state().jobs || {})[id], packed = job && pack(job, photos);
+      const todo = plan({ local: packed && mark(packed), known, online, gone });
+      const agree = (rev, m, at) => { still(); update(x => { x.jobs[id] = { rev, mark: m, at }; }); };
+      if (todo === "nothing") return;
+      if (todo === "forget") { // deleted on another phone
+        if (known) { quiet++; try { for (const p of photos) await DB.del("photos", p.id); await DB.del("jobs", id); S.brought++; } finally { quiet--; } update(x => { delete x.jobs[id]; }); }
+        return;
+      }
+      if (todo === "bring") return bring(id, online, job, photos, agree, still);
+      if (todo === "join" && online.job.closedAt && !job.closedAt) return bring(id, online, job, photos, agree, still); // finished on the other phone
+      let sendIt = packed, base = online ? online.rev : 0;
+      if (todo === "join") {
+        // both changed: keep every photo and every tool from both
+        const have = new Set(photos.map(p => p.id));
+        const extra = online.photos.filter(p => !have.has(p.id));
+        const tools = [...(job.tools || [])];
+        for (const t of online.job.tools || []) if (!tools.some(x => x.toLowerCase() === t.toLowerCase())) tools.push(t);
+        const got = [];
+        if (!job.closedAt || !online.job.closedAt) for (const p of extra) got.push({ ...p, jobId: id, blob: await bringPhoto(p) });
+        still();
+        quiet++;
+        try {
+          for (const p of got) await DB.put("photos", p);
+          if (tools.length !== (job.tools || []).length) { const fresh = await DB.get("jobs", id); if (fresh) await DB.put("jobs", { ...fresh, tools }); }
+        } finally { quiet--; }
+        const fresh = await DB.get("jobs", id); if (!fresh) return;
+        sendIt = pack(fresh, await DB.photosFor(id));
+      }
+      const there = new Set(online ? online.photos.map(p => p.id) : []);
+      const blobs = new Map((await DB.photosFor(id)).map(p => [p.id, p.blob]));
+      for (const p of sendIt.photos) if (!there.has(p.id) && blobs.has(p.id)) { still(); await sendPhoto(p.id, blobs.get(p.id), p.hash); }
+      still();
+      const r = await call(`/jobs/${id}`, { method: "POST", body: { ...sendIt, rev: base } });
+      agree(r.rev, mark(sendIt), r.savedAt);
+    }
+    async function bring(id, online, job, photos, agree, still) {
+      const have = new Map(photos.map(p => [p.id, p])), got = [];
+      for (const p of online.photos) if (!have.has(p.id)) got.push({ ...p, jobId: id, blob: await bringPhoto(p) });
+      still();
+      const here = new Set(photos.filter(staysHome).map(p => p.id)), keep = new Set(online.photos.map(p => p.id));
+      const away = (online.away || []).filter(p => !here.has(p.id));
+      quiet++;
+      try {
+        for (const p of got) await DB.put("photos", p);
+        // a photo that was retaken on the other phone
+        if (!online.job.closedAt) for (const p of photos) if (!staysHome(p) && !keep.has(p.id)) await DB.del("photos", p.id);
+        await DB.put("jobs", { ...online.job, ...(away.length ? { away } : {}) });
+        S.brought++;
+      } finally { quiet--; }
+      agree(online.rev, mark(pack(await DB.get("jobs", id), await DB.photosFor(id))), online.savedAt);
+    }
+    async function vehiclePass(online, still) {
+      const v = vehicle.get(), pic = await DB.get("photos", PIC), known = state().vehicle || "";
+      const hash = pic ? await sha256(pic.blob) : "";
+      const say = x => x ? `${x.name}|${x.vin || ""}|${x.hash || ""}` : "";
+      const mine = v ? say({ ...v, hash }) : "", theirs = say(online);
+      if (mine === theirs) { if (known !== mine) update(x => { x.vehicle = mine; }); return; }
+      // typed the car in on a new phone, then signed in: take the picture that's already online
+      const newPhone = !known && online && v && !hash && online.name === v.name && (online.vin || "") === (v.vin || "");
+      if (online && (!v || mine === known || newPhone)) {
+        const blob = online.pic ? await bringPhoto({ id: online.pic, hash: online.hash }) : null;
+        still(); quiet++;
+        try { if (blob) await DB.put("photos", { id: PIC, jobId: PIC, kind: "vehicle", takenAt: Date.now(), blob }); else if (pic) await DB.del("photos", PIC); } finally { quiet--; }
+        vehicle.set({ name: online.name, vin: online.vin });
+        S.brought++;
+        return update(x => { x.vehicle = theirs; });
+      }
+      if (!v) return;
+      const id = hash ? `vehicle-${hash.slice(0, 24)}` : "";
+      if (id && !(online && online.pic === id)) await sendPhoto(id, pic.blob, hash);
+      still();
+      await call("/vehicle", { method: "POST", body: { ...v, pic: id } });
+      update(x => { x.vehicle = mine; });
+    }
+
+    const api_ = {
+      S, state, call,
+      on: () => !!state(),
+      async check() { try { S.ready = (await call("/status")).ready; } catch (e) { /* no signal: ask again next time */ } onChange(); return S.ready; },
+      askCode: email => call("/code", { method: "POST", body: { email } }),
+      verify: (email, code) => call("/verify", { method: "POST", body: { email, code } }),
+      begin({ email, token }) { lsSet(KEY, { email, token, jobs: {}, vehicle: "", deleted: [] }); S.problem = ""; return api_.now(); },
+      async signOut() { const s = state(); root.localStorage.removeItem(KEY); S.problem = ""; onChange(); if (s) await call("/signout", { method: "POST", body: {}, token: s.token }).catch(() => {}); },
+      async deleteAccount() { await call("/delete-account", { method: "POST", body: {} }); root.localStorage.removeItem(KEY); onChange(); },
+      deleted(id) { update(x => { if (!x.deleted.includes(id)) x.deleted.push(id); }); },
+      savedAt(id) { const s = state(); return s && s.jobs[id] ? s.jobs[id].at : 0; },
+      // is this exact version of the job online?
+      async isSaved(job) { const s = state(), k = s && s.jobs[job.id]; return !!k && k.mark === mark(pack(job, await DB.photosFor(job.id))); },
+      touched() { if (!quiet) api_.soon(); },
+      soon(ms = 4000) { if (!state()) return; clearTimeout(timer); timer = setTimeout(() => api_.now(), ms); },
+      now() {
+        if (!state()) return Promise.resolve();
+        if (running) { again = true; return running; }
+        running = (async () => {
+          S.busy = true; S.problem = ""; let wait = 0, rounds = 0;
+          try { do { again = false; await pass(); } while (again && ++rounds < 5); }
+          catch (e) {
+            if (e.status === 401) { S.problem = "signin"; }
+            else if (!e.stopped) { S.problem = e.offline ? "offline" : e.message; wait = 60000; }
+          }
+          S.busy = false; S.left = 0; running = null; onChange();
+          if (wait) api_.soon(wait);
+        })();
+        return running;
+      },
+    };
+    return api_;
+  }
+  const out = { create, pack, mark, plan, staysHome };
+  if (typeof module !== "undefined" && module.exports) module.exports = out;
+  else root.TWSync = out;
+})(typeof self !== "undefined" ? self : this);
