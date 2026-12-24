@@ -102,3 +102,4 @@ test("no location, ever, and the pages Google Play needs are there (12/24)", () 
   assert.match(del, /\/delete-account/);
   assert.match(app, /href="privacy\.html"[\s\S]*href="delete\.html"/);
 });
+test("it's called the OwnFix Report everywhere (Tom 12/24)", () => assert.doesNotMatch(read("app.js").replace(/^\s*\/\/.*$/gm, ""), /service record/i));

@@ -672,7 +672,7 @@ const App = {
         <div class="thumb">${thumb ? `<img src="${this.url(thumb.blob)}" alt="">` : "No photo"}</div>
         <div><b>${esc(j.title)}</b><small>${j.closedAt ? `${fmtDate(j.closedAt)}${span ? " &middot; " + span : ""}` : `Started ${fmtDate(j.startedAt)}`}</small>${v && C.keyOf(j) !== C.keyOf(v) ? `<small>${esc(j.vehicle)}</small>` : ""}${s.pill}</div></button>`).join("");
       if (rows.length > show.length) h += `<button class="btn ghost" onclick="App.allJobs=true;App.home()">See all ${rows.length} jobs</button>`;
-      if (v && jobs.some(j => j.closedAt && C.keyOf(j) === C.keyOf(v))) h += `<button class="btn ghost" onclick="App.record()">Service record (for selling)</button>`;
+      if (v && jobs.some(j => j.closedAt && C.keyOf(j) === C.keyOf(v))) h += `<button class="btn ghost" onclick="App.record()">OwnFix Report (for selling)</button>`;
     } else {
       h += `<h2 class="head">How it works</h2>` + [["Take a before photo", "It's stamped with the date and time."], ["Do the work", "Add your parts, tools and receipts."], ["Take an after photo", "Finish the job and your record is locked."]]
         .map(([t, s], i) => `<div class="step"><i>${i + 1}</i><div><b>${t}</b><small>${s}</small></div></div>`).join("");
@@ -690,7 +690,7 @@ const App = {
   hello() {
     $("main").innerHTML = `<div class="hello"><p>Engine blew.</p><p>Warranty said</p><b>Prove it.</b><p class="q">Could you?</p></div>
       <p class="say">You can do your own work and still keep your warranty. But if you can't prove it, they can turn you down. OwnFix keeps the proof.</p>
-      <div class="who">${[["Doing your own work?", "Keep the proof your warranty may ask for."], ["Selling your car?", "Show buyers every job you did. Proof of good care can help you get a better price."], ["Run a garage?", "Show customers exactly what you did, with photos."]]
+      <div class="who">${[["Doing your own work?", "Keep the proof your warranty may ask for."], ["Selling your car?", "A history report may not show the work you did at home. Your OwnFix Report does, and that can help you get a better price."], ["Run a garage?", "Show customers exactly what you did, with photos."]]
         .map(([t, x]) => `<div><b>${t}</b><small>${x}</small></div>`).join("")}</div>
       ${deferredInstall ? `<button class="btn gold" onclick="App.install()">Put OwnFix on my phone</button><button class="btn ghost" onclick="App.start()">Try it here first</button>` : `<button class="btn gold" onclick="App.start()">Get started</button>`}
       <h2 class="head">What it saves on every job</h2>
@@ -1176,10 +1176,10 @@ const App = {
   async record() {
     this.go("record");
     const { v, jobs } = await this.recordJobs();
-    let h = `<div class="card"><h2>Service record</h2>
+    let h = `<div class="card"><h2>OwnFix Report</h2>
       <div style="font-size:18px;font-weight:bold">${esc(v.name)}</div>${v.vin ? `<div class="note">VIN ${esc(v.vin)}</div>` : ""}
       <div class="note" style="margin-top:6px">${jobs.length} finished job${jobs.length === 1 ? "" : "s"}. Share it with a buyer when you sell.</div>
-      <button class="btn gold" onclick="App.shareRecord()">Share the record</button></div>`;
+      <button class="btn gold" onclick="App.shareRecord()">Share the report</button></div>`;
     for (const j of jobs) {
       const ph = await DB.photosFor(j.id);
       const s = status(j, ph);
@@ -1195,7 +1195,7 @@ const App = {
   },
 
   async shareRecord() {
-    busy("Building the service record…");
+    busy("Building your OwnFix Report…");
     const { v, jobs } = await this.recordJobs();
     // photos from before v7 have the location printed in the strip at the bottom, so the shared copy leaves the strip off
     const small = async (p) => {
@@ -1229,17 +1229,17 @@ const App = {
     }
     const logo = await fetch("logo-word.png?v=3").then(r => r.blob()).then(b => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); })).catch(() => "");
     const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OwnFix Service Record - ${esc(v.name)}</title><style>body{margin:0;background:#f3f5f9;color:#0a1c3f;font-family:Arial,sans-serif;text-align:center}
+<title>OwnFix Report - ${esc(v.name)}</title><style>body{margin:0;background:#f3f5f9;color:#0a1c3f;font-family:Arial,sans-serif;text-align:center}
 header{background:#00153c;color:#fff;border-bottom:5px solid #c8102e;padding:14px}h1{margin:0 0 6px}h1 img{width:100%;max-width:420px;border:0;border-radius:0}main{max-width:700px;margin:0 auto;padding:12px}
 section{background:#fff;border:1px solid #c3cde0;border-radius:12px;padding:14px;margin:12px 0}h2{color:#0a1c3f;font-size:18px;margin:0 0 6px}
 .g{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}figure{margin:0;width:calc(50% - 6px)}img{width:100%;border-radius:6px;border:1px solid #c3cde0}
 figcaption{font-size:12px;color:#41527a}.fp{font-size:11px;color:#41527a;word-break:break-all;text-align:left}p{line-height:1.5}.n{color:#41527a;font-size:13px}</style></head>
-<body><header><h1>${logo ? `<img src="${logo}" alt="OwnFix">` : "OwnFix"}</h1><div>Service record</div></header><main>
+<body><header><h1>${logo ? `<img src="${logo}" alt="OwnFix">` : "OwnFix"}</h1><div>Vehicle report</div></header><main>
 <section><h2>${esc(v.name)}</h2>${v.vin ? `<p>VIN ${esc(v.vin)}</p>` : ""}<p>${jobs.length} job${jobs.length === 1 ? "" : "s"} · made ${fmt(Date.now())}</p>
 <p class="n">Every photo was taken with the OwnFix in-app camera (no gallery uploads), stamped with the date and time, and fingerprinted when it was taken. The app reads the odometer and VIN photos and marks any reading it couldn't confirm. Videos stay on the owner's phone; their fingerprints are listed.</p></section>
 ${body}</main></body></html>`;
     unbusy();
-    const name = `OwnFix Service Record ${v.name} ${new Date().toISOString().slice(0, 10)}.html`.replace(/[^A-Za-z0-9 ._-]/g, "");
+    const name = `OwnFix Report ${v.name} ${new Date().toISOString().slice(0, 10)}.html`.replace(/[^A-Za-z0-9 ._-]/g, "");
     const file = new File([html], name, { type: "text/html" });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === "AbortError") return; }
