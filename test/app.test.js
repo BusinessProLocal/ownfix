@@ -95,3 +95,13 @@ test("a photo can always be taken again until the job is finished (Tom 12/24, st
   assert.match(app, /"Save miles"[^\n]*"Retake the photo"/);
   assert.match(app, /!job\.closedAt \? `<button[^`]*App\.redo/, "finished jobs stay locked");
 });
+test("the privacy page and the delete-my-account page are there and linked, like Google Play asks (12/24)", () => {
+  const app = read("app.js"), privacy = read("privacy.html"), del = read("delete-account.html");
+  assert.equal((app.match(/href="privacy\.html"/g) || []).length, 2, "front screen and My account");
+  assert.match(privacy, /href="delete-account\.html"/);
+  for (const page of [privacy, del]) { assert.match(page, /ownfixapp@gmail\.com/); assert.doesNotMatch(page, /noindex/); }
+  for (const step of ["/code", "/verify", "/delete-account"]) assert.ok(del.includes(`"${step}"`), step);
+  // every outside service the app talks to is named on the privacy page
+  const known = { "cdn.jsdelivr.net": /jsDelivr/, "business-pro-local.onrender.com": /Render/, "vpic.nhtsa.dot.gov": /NHTSA/, "www.youtube.com": /YouTube/, "www.amazon.com": /Amazon/ };
+  for (const [, host] of (app + read("checks.js") + read("sync.js")).matchAll(/https:\/\/([a-z0-9.-]+)/g)) { assert.ok(known[host], `${host} isn't on the privacy page`); assert.match(privacy, known[host]); }
+});

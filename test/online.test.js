@@ -39,5 +39,5 @@ test("private records are never kept in the offline cache, and every file the pa
 test("a job that's canceled or deleted is taken off online too, and the account can be erased from the app", () => {
   const app = read("app.js");
   assert.match(app, /async wipe\(id\) \{\s*Sync\.deleted\(id\);/);
-  assert.match(app, /Delete my online records/);
+  assert.match(app, /Delete my account and online records/);
 });

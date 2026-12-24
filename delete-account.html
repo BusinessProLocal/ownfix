@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#00153c">
+<title>Delete my OwnFix account</title>
+<link rel="icon" href="icon-192.png?v=5">
+<style>
+  @font-face { font-family:Oswald; font-weight:700; font-display:swap; src:url(oswald-700.woff2) format("woff2"); }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#f3f5f9; color:#0a1c3f; font:17px/1.55 Arial,Helvetica,sans-serif; }
+  header { background:#00153c; border-bottom:5px solid #c8102e; padding:14px; text-align:center; }
+  header img { width:250px; max-width:80%; height:auto; display:block; margin:0 auto; }
+  main { max-width:640px; margin:0 auto; padding:20px 16px 50px; }
+  h1,h2 { font-family:Oswald,"Arial Narrow",Arial,sans-serif; line-height:1.2; text-align:center; }
+  h1 { font-size:30px; margin:6px 0; } h2 { font-size:21px; margin:0 0 8px; }
+  .day { text-align:center; color:#41527a; font-size:15px; margin:0 0 18px; }
+  .card { background:#fff; border:1px solid #c3cde0; border-radius:12px; padding:16px; margin:12px 0; }
+  .card p { margin:0 0 10px; } .card p:last-child, .card ul:last-child { margin-bottom:0; }
+  ul { margin:0 0 10px; padding-left:22px; } li { margin:5px 0; }
+  a { color:#a50b24; overflow-wrap:anywhere; }
+  input { width:100%; border:1.5px solid #0a1c3f; border-radius:8px; padding:13px; font:inherit; text-align:center; color:inherit; background:#fff; }
+  label { display:block; font-weight:bold; text-align:center; margin-bottom:8px; }
+  button { display:block; width:100%; border-radius:10px; padding:15px; font:bold 17px Arial,sans-serif; margin:12px 0 0; cursor:pointer; border:1.5px solid #a50b24; }
+  .red { background:#c8102e; color:#fff; } .plain { background:#fff; color:#0a1c3f; border-color:#0a1c3f; }
+  button:disabled { opacity:.5; }
+  #say { text-align:center; font-weight:bold; min-height:26px; margin:12px 0 0; } #say.bad { color:#9a4b00; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header><a href="./"><img src="logo-word.png?v=3" width="800" height="183" alt="OwnFix"></a></header>
+<main>
+<h1>Delete my OwnFix account</h1>
+<p class="day">You don't need the app for this.</p>
+<div class="card"><h2>What gets erased</h2>
+<ul><li>Your account and sign-ins</li><li>Your vehicle, jobs, notes and photos saved online</li></ul>
+<p>It happens right away and can't be undone. Records on your phone stay on your phone until you delete them there.</p></div>
+<div class="card">
+<form id="ask"><label for="email">Your OwnFix email</label><input id="email" type="email" autocomplete="email" required>
+<button class="red">Email me a code</button></form>
+<form id="check" hidden><label for="code">The 6-digit code we emailed you</label><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required>
+<button class="red">Next</button><button type="button" class="plain" id="again">Use a different email or get a new code</button></form>
+<div id="sure" hidden><label>Erase everything saved online for <span id="who"></span>?</label>
+<button class="red" id="yes">Yes, delete everything online</button><button class="plain" id="no">No, keep it</button></div>
+<p id="say" role="status"></p></div>
+<p class="day">Can't get the code? Email <a href="mailto:ownfixapp@gmail.com">ownfixapp@gmail.com</a> from the address on your account and ask us to delete it.<br><a href="privacy.html">Privacy Policy</a></p>
+</main>
+<script>
+const API = "https://business-pro-local.onrender.com/api/truewrench", $ = id => document.getElementById(id);
+let token = "", email = "";
+async function call(path, body) {
+  let r;
+  try { r = await fetch(API + path, { method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) }, body: JSON.stringify(body || {}) }); }
+  catch (e) { throw new Error("Couldn't connect. Check your signal and try again."); }
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok || !out.success) throw new Error(out.error || "That didn't work. Try again.");
+  return out;
+}
+const show = id => ["ask", "check", "sure"].forEach(x => $(x).hidden = x !== id);
+const say = (words, bad) => { $("say").textContent = words; $("say").className = bad ? "bad" : ""; };
+async function run(words, action) {
+  document.querySelectorAll("button").forEach(b => b.disabled = true); say(words);
+  try { await action(); } catch (e) { say(e.message, true); }
+  document.querySelectorAll("button").forEach(b => b.disabled = false);
+}
+$("ask").onsubmit = e => { e.preventDefault(); run("Sending your code…", async () => { email = $("email").value.trim(); await call("/code", { email }); $("code").value = ""; show("check"); say("Code sent. Check your spam folder if you don't see it."); $("code").focus(); }); };
+$("check").onsubmit = e => { e.preventDefault(); run("Checking…", async () => { token = (await call("/verify", { email, code: $("code").value })).token; $("who").textContent = email; show("sure"); say(""); }); };
+$("again").onclick = () => { show("ask"); say(""); };
+$("yes").onclick = () => run("Deleting…", async () => { await call("/delete-account"); token = ""; show(""); say("Done. Your account and online records are erased."); });
+$("no").onclick = () => run("One moment…", async () => { await call("/signout").catch(() => {}); token = ""; show(""); say("Nothing was deleted."); });
+</script>
+</body></html>

@@ -681,6 +681,7 @@ const App = {
     }
     h += `<div id="online">${await this.onlineCard(jobs)}</div>`;
     if (!Sync.on()) h += `<button class="link" onclick="App.newPhone()">Got a new phone? Bring your records over.</button>`;
+    h += `<p class="note"><a class="link" href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a></p>`;
     $("main").innerHTML = h;
     scrollTo(0, 0);
     Sync.soon(1500);
@@ -781,7 +782,8 @@ const App = {
       <button class="btn gold" onclick="Sync.now()">Save now</button>
       <button class="btn ghost" onclick="App.backup()">Save a copy to a file</button>
       <button class="btn ghost" onclick="App.signOut()">Sign out</button>
-      <button class="btn danger" onclick="App.deleteOnline()">Delete my online records</button>`;
+      <button class="btn danger" onclick="App.deleteOnline()">Delete my account and online records</button>
+      <p class="note"><a class="link" href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a></p>`;
     scrollTo(0, 0);
   },
   async signOut() {
@@ -792,7 +794,7 @@ const App = {
     this.home();
   },
   async deleteOnline() {
-    const r = await pop({ title: "Delete your online records?", text: "Everything you saved online is erased and your account is closed. This can't be undone.<br><br>What's on this phone stays on this phone.",
+    const r = await pop({ title: "Delete your account?", text: "Everything you saved online is erased and your account is closed. This can't be undone.<br><br>What's on this phone stays on this phone.",
       buttons: [{ text: "Keep them", cls: "gold", value: false }, { text: "Delete everything online", cls: "danger", value: true }] });
     if (!r.value) return;
     busy("Deleting…");
