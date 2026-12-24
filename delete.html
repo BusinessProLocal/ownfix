@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#00153c">
+<title>Delete my account | OwnFix</title>
+<link rel="icon" href="icon-192.png?v=5">
+<link rel="stylesheet" href="page.css?v=1">
+</head>
+<body>
+<header><a href="./"><img src="logo-word.png?v=3" width="800" height="183" alt="OwnFix"></a></header>
+<main>
+<h1>Delete my OwnFix account</h1>
+<p class="when">You don't need the app to do this.</p>
+<section><h2>What gets deleted</h2>
+<p>Your OwnFix account and everything you saved online: your email, vehicle, VIN, miles, jobs, notes, receipts and photos. It's erased right away, and we can't get it back.</p>
+<p>Records on your own phone stay there until you delete them or remove the app.</p></section>
+<section>
+<form id="one"><label for="email">The email you sign in with</label><input id="email" type="email" autocomplete="email" required><button>Email me a code</button></form>
+<form id="two" hidden><label for="code">We sent a 6-digit code to <b id="sent" style="overflow-wrap:anywhere"></b></label><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required><button>Next</button><button type="button" class="plain" id="again">Use a different email</button></form>
+<form id="three" hidden><p style="text-align:center"><b>Last chance.</b> This can't be undone.</p><button>Delete everything online</button><button type="button" class="plain" id="keep">Keep my account</button></form>
+<div id="done" hidden><p style="text-align:center"><b>It's deleted.</b><br>Nothing of yours is online anymore.</p></div>
+<p id="msg" role="alert"></p></section>
+<section><h2>Can't get the code?</h2><p>Email <a href="mailto:ownfixapp@gmail.com">ownfixapp@gmail.com</a> from the address on your account and ask us to delete it.</p></section>
+<p class="foot"><a href="./">Back to OwnFix</a> &nbsp; <a href="privacy.html">Privacy</a></p>
+</main>
+<script>
+const API = "https://business-pro-local.onrender.com/api/truewrench", $ = id => document.getElementById(id);
+let token = "", email = "";
+async function call(path, body) {
+  let r;
+  try { r = await fetch(API + path, { method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) }, body: JSON.stringify(body || {}) }); }
+  catch (e) { throw new Error("We couldn't connect. Check your signal and try again."); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.success) throw new Error(d.error || "Something went wrong. Try again in a minute.");
+  return d;
+}
+const show = id => ["one", "two", "three", "done"].forEach(x => $(x).hidden = x !== id);
+const step = (id, busy, action) => $(id).onsubmit = async e => {
+  e.preventDefault();
+  const b = e.target.querySelector("button"), was = b.textContent;
+  b.disabled = true; b.textContent = busy; $("msg").textContent = "";
+  try { await action(); } catch (x) { $("msg").textContent = x.message; }
+  b.disabled = false; b.textContent = was;
+};
+step("one", "Sending…", async () => { email = $("email").value.trim(); await call("/code", { email }); $("sent").textContent = email; show("two"); $("code").focus(); });
+step("two", "Checking…", async () => { token = (await call("/verify", { email, code: $("code").value })).token; show("three"); });
+step("three", "Deleting…", async () => { await call("/delete-account"); token = ""; show("done"); });
+$("again").onclick = () => { $("code").value = ""; $("msg").textContent = ""; show("one"); };
+$("keep").onclick = async () => { try { await call("/signout"); } catch (e) {} location.href = "./"; };
+</script>
+</body>
+</html>

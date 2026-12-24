@@ -59,8 +59,8 @@ test("with no signal, only the page itself falls back to the app page (never a s
 test("the location is never on a photo, a video, a screen or a shared record (12/24, Tom)", () => {
   const app = read("app.js");
   assert.doesNotMatch(app, /GPS/);
-  assert.doesNotMatch(app.replace(/Cam\.geo = \{[^}]*\}/, ""), /\.lat|\.lng/);
-  assert.equal((app.match(/geo: this\.geo, clean: true/g) || []).length, 2, "every new photo and video is marked clean");
+  assert.doesNotMatch(app, /\.lat|\.lng|geo: /);
+  assert.equal((app.match(/clean: true, hash/g) || []).length, 2, "every new photo and video is marked clean");
   assert.match(app, /p\.clean \? img\.height/);
 });
 test("no black and gold left: gold is only the Gold record badge", () => {
@@ -94,4 +94,11 @@ test("a photo can always be taken again until the job is finished (Tom 12/24, st
   assert.match(app, /if \(!\(await this\.review\(photo\)\)\) return;\s*await DB\.put\("photos", photo\)/, "nothing is saved until he says use it");
   assert.match(app, /"Save miles"[^\n]*"Retake the photo"/);
   assert.match(app, /!job\.closedAt \? `<button[^`]*App\.redo/, "finished jobs stay locked");
+});
+test("no location, ever, and the pages Google Play needs are there (12/24)", () => {
+  assert.doesNotMatch(read("app.js"), /geolocation|getCurrentPosition/);
+  const privacy = read("privacy.html"), del = read("delete.html"), app = read("app.js");
+  for (const who of ["Cloudflare", "Render", "Resend", "GitHub", "jsDelivr", "NHTSA", "ownfixapp@gmail.com"]) assert.ok(privacy.includes(who), who);
+  assert.match(del, /\/delete-account/);
+  assert.match(app, /href="privacy\.html"[\s\S]*href="delete\.html"/);
 });

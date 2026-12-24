@@ -210,7 +210,7 @@ const VIN_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
 // ---------------- camera (in-app only) ----------------
 const Cam = {
-  stream: null, geo: null,
+  stream: null,
   async start(audio = false) {
     const video = { facingMode: { ideal: "environment" }, width: { ideal: audio ? 1280 : 1920 }, height: { ideal: audio ? 720 : 1080 } };
     try { this.stream = await navigator.mediaDevices.getUserMedia({ video, audio }); }
@@ -218,11 +218,6 @@ const Cam = {
     $("video").srcObject = this.stream;
     $("camAim").style.display = "none"; // only the miles and VIN photos turn it on
     this.lens();
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        p => { Cam.geo = { lat: +p.coords.latitude.toFixed(5), lng: +p.coords.longitude.toFixed(5) }; },
-        () => {}, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
-    }
   },
   // ---- zoom (12/24, Tom): two fingers, or the - and + under the button. Uses the phone's own zoom as far as it goes, then enlarges the picture.
   zoom: 1, max: 5, close: 1, hw: null, pinchedAt: 0, waiting: null, moving: false,
@@ -295,7 +290,7 @@ const Cam = {
     g.fillText([job.title, job.vehicle].filter(Boolean).join(" · "), W / 2, H + strip * 0.74, W * 0.96);
     const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.85));
     const hash = await sha256(blob);
-    const photo = { id: uid(), jobId: job.id, kind, takenAt: now, geo: this.geo, clean: true, hash, blob, area: { w: W, h: H } };
+    const photo = { id: uid(), jobId: job.id, kind, takenAt: now, clean: true, hash, blob, area: { w: W, h: H } };
     const fl = $("flash"); fl.style.opacity = ".8"; setTimeout(() => fl.style.opacity = "0", 120);
     if (navigator.vibrate) navigator.vibrate(40);
     return photo;
@@ -367,7 +362,7 @@ const Cam = {
         const blob = new Blob(chunks, { type: (rec && rec.mimeType) || type || "video/webm" });
         cnt.textContent = "Saving…";
         const secs = Math.round((Date.now() - startedAt) / 1000);
-        const clip = { id: uid(), jobId: job.id, kind: "video", takenAt: startedAt, secs, geo: this.geo, clean: true, hash: await sha256(blob), blob };
+        const clip = { id: uid(), jobId: job.id, kind: "video", takenAt: startedAt, secs, clean: true, hash: await sha256(blob), blob };
         await DB.put("photos", clip);
         saved++;
         if (navigator.vibrate) navigator.vibrate(60);
@@ -626,6 +621,8 @@ function checkLine(label, v) {
 
 // ---------------- screens ----------------
 let deferredInstall = null;
+const installed = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const FOOT = `<p class="foot"><a href="privacy.html">Privacy</a><a href="delete.html">Delete my account</a><a href="mailto:ownfixapp@gmail.com">Email us</a></p>`;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferredInstall = e; if (App.screen === "home") App.home(); });
 
 const App = {
@@ -643,6 +640,7 @@ const App = {
     this.go("home");
     const v = vehicle();
     const jobs = (await DB.all("jobs")).sort((a, b) => b.startedAt - a.startedAt);
+    if (!v && !jobs.length && !installed() && !Sync.on() && !localStorage.getItem("tw_hello")) return this.hello();
     let h = "";
     if (deferredInstall) h += `<button class="btn ghost" onclick="App.install()">Install OwnFix on this phone</button>`;
     if (v) {
@@ -681,11 +679,27 @@ const App = {
     }
     h += `<div id="online">${await this.onlineCard(jobs)}</div>`;
     if (!Sync.on()) h += `<button class="link" onclick="App.newPhone()">Got a new phone? Bring your records over.</button>`;
+    h += FOOT;
     $("main").innerHTML = h;
     scrollTo(0, 0);
     Sync.soon(1500);
     setTimeout(checkLater, 1200);
   },
+
+  // What somebody sees when they scan the shirt: what it is, before anything asks for their car.
+  hello() {
+    $("main").innerHTML = `<div class="hello"><p>Engine blew.</p><p>Warranty said</p><b>Prove it.</b><p class="q">Could you?</p></div>
+      <p class="say">You can do your own work and still keep your warranty. But if you can't prove it, they can turn you down. OwnFix keeps the proof.</p>
+      ${deferredInstall ? `<button class="btn gold" onclick="App.install()">Put OwnFix on my phone</button><button class="btn ghost" onclick="App.start()">Try it here first</button>` : `<button class="btn gold" onclick="App.start()">Get started</button>`}
+      <h2 class="head">What it saves on every job</h2>
+      ${[["Your miles, before and after", "The app reads them right off your dash."], ["Your VIN", "So nobody can say it was a different car."], ["Photos with the date and time", "Taken in the app and locked when you finish."], ["Your receipts and part numbers", "Right there with the job."]]
+        .map(([t, x], i) => `<div class="step"><i>${i + 1}</i><div><b>${t}</b><small>${x}</small></div></div>`).join("")}
+      ${/iPhone|iPad/.test(navigator.userAgent) ? `<p class="note">On an iPhone, open this in Safari, tap Share, then Add to Home Screen.</p>` : ""}
+      <p class="note">Every warranty is different. Check what yours asks for.</p>
+      <button class="link" onclick="App.start();App.newPhone()">Already use OwnFix? Bring your records over.</button>${FOOT}`;
+    scrollTo(0, 0);
+  },
+  start() { localStorage.setItem("tw_hello", "1"); this.home(); },
 
   // ---- online records (12/24, Tom) ----
   async onlineCard(jobs) {
@@ -728,7 +742,7 @@ const App = {
 
   async signIn() {
     const jobs = await DB.all("jobs"), was = localStorage.getItem("tw_email") || "";
-    let email = was, note = "We'll email you a 6-digit code. No password to remember.<br><br>Your records are private. Videos and your location stay on this phone.";
+    let email = was, note = "We'll email you a 6-digit code. No password to remember.<br><br>Your records are private. Videos stay on this phone. The app never asks where you are.";
     while (true) {
       const a = await pop({ title: "Your email", text: note, input: { type: "email", mode: "email", placeholder: "you@example.com", value: email },
         buttons: [{ text: "Email me a code", cls: "gold", value: true }, { text: "Cancel", cls: "ghost", value: false }] });
@@ -777,7 +791,7 @@ const App = {
     if (!Sync.on()) return this.home();
     this.go("account");
     $("main").innerHTML = `<div class="card" id="online">${await this.accountCard(await DB.all("jobs"))}</div>
-      <div class="card"><h2>What gets saved</h2><p class="note" style="margin:0">Your vehicle, your jobs and your photos. Only you can see them. Videos and your location stay on this phone.</p></div>
+      <div class="card"><h2>What gets saved</h2><p class="note" style="margin:0">Your vehicle, your jobs and your photos. Only you can see them. Videos stay on this phone. The app never asks where you are.</p></div>
       <button class="btn gold" onclick="Sync.now()">Save now</button>
       <button class="btn ghost" onclick="App.backup()">Save a copy to a file</button>
       <button class="btn ghost" onclick="App.signOut()">Sign out</button>
