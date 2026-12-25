@@ -109,3 +109,4 @@ test("two vehicles: each has its own picture, and jobs, miles and the report go 
   assert.match(app, /function vehicle\(\) \{ return cars\(\)\[carOn\(\)\]; \}/);
   assert.match(sync, /path: "\/vehicle\/2"/);
 });
+test("Google's proof that Tom owns the site stays put (12/24)", () => assert.equal(read("google9faed1327c75dd05.html").trim(), "google-site-verification: google9faed1327c75dd05.html"));
