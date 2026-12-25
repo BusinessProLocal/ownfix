@@ -95,3 +95,4 @@ test("a photo can always be taken again until the job is finished (Tom 12/24, st
   assert.match(app, /"Save miles"[^\n]*"Retake the photo"/);
   assert.match(app, /!job\.closedAt \? `<button[^`]*App\.redo/, "finished jobs stay locked");
 });
+test("Google's proof that Tom owns the site stays put (12/24)", () => assert.equal(read("google9faed1327c75dd05.html").trim(), "google-site-verification: google9faed1327c75dd05.html"));
