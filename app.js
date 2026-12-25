@@ -698,7 +698,7 @@ const App = {
   hello() {
     $("main").innerHTML = `<div class="hello"><p>Engine blew.</p><p>Warranty said</p><b>Prove it.</b><p class="q">Could you?</p></div>
       <p class="say">You can do your own work and still keep your warranty. But if you can't prove it, they can turn you down. OwnFix keeps the proof.</p>
-      <div class="who">${[["Doing your own work?", "Keep your own proof. If your engine blows and you can't prove the oil changes, the warranty company may not buy you a new one."], ["Selling your car?", "A history report may not show the work you did at home. Your OwnFix Report does, and that can help you get a better price."], ["Run a garage?", "Show customers exactly what you did, with photos."]]
+      <div class="who">${[["Doing your own work?", "Keep your own proof. If your engine blows and you can't prove the oil changes, the warranty company may not buy you a new one."], ["Selling your car?", "A history report may not show the work you did at home. Your OwnFix Report does, and that can help you get a better price."]]
         .map(([t, x]) => `<div><b>${t}</b><small>${x}</small></div>`).join("")}</div>
       ${deferredInstall ? `<button class="btn gold" onclick="App.install()">Put OwnFix on my phone</button><button class="btn ghost" onclick="App.start()">Try it here first</button>` : `<button class="btn gold" onclick="App.start()">Get started</button>`}
       <h2 class="head">What it saves on every job</h2>
