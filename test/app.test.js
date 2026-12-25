@@ -110,3 +110,11 @@ test("two vehicles: each has its own picture, and jobs, miles and the report go 
   assert.match(sync, /path: "\/vehicle\/2"/);
 });
 test("Google's proof that Tom owns the site stays put (12/24)", () => assert.equal(read("google9faed1327c75dd05.html").trim(), "google-site-verification: google9faed1327c75dd05.html"));
+
+test("every box on an open job can be tapped, and a finished job stays locked (Tom 12/25, stuck on the after photo)", () => {
+  const app = read("app.js");
+  assert.match(app, /open \? ` onclick="App\.tapBox\(event,'\$\{id\}','\$\{k\}'\)"`/);
+  assert.match(app, /App\.tapBox\(event,'\$\{id\}','tools'\)/);
+  assert.match(app, /async tap\(id, kind\) \{\s*const j = await DB\.get\("jobs", id\);\s*if \(!j \|\| j\.closedAt\) return;/);
+  assert.doesNotMatch(app, /Finish without one/);
+});

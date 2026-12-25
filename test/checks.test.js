@@ -109,3 +109,23 @@ test("the camera shows an aiming box for the miles and the VIN, and the reader l
   assert.match(app, /odo_start: "Put the miles in this box", odo_end: "Put the miles in this box", vin: "Put the VIN in this box"/);
   assert.match(app, /await this\.zoomIn\(blob, area, wide, crisp\)/);
 });
+
+test("every job needs the VIN and a receipt or 'No parts bought'; jobs finished before keep their old rules (Tom 12/25)", () => {
+  const order = ["odo_start", "vin", "before", "during", "video", "receipt", "after", "odo_end"], all = k => order.includes(k), none = () => 0;
+  const open = { ver: 5, closedAt: null, vin: "" };
+  assert.deepEqual(C.missingKinds(open, order, none), ["odo_start", "vin", "before", "receipt", "after", "odo_end"]);
+  assert.deepEqual(C.missingKinds(open, order, all), ["vin"], "a VIN photo with no VIN isn't enough");
+  assert.deepEqual(C.missingKinds({ ...open, vin: "X" }, order, all), []);
+  assert.equal(C.needs({ ...open, noParts: true }, "receipt"), false);
+  const old = { ver: 5, closedAt: 9, vin: "" };
+  assert.equal(C.needs(old, "vin"), false); assert.equal(C.needs(old, "receipt"), false);
+  assert.equal(C.needs({ ...old, vin: "X" }, "vin"), true);
+  assert.equal(C.needs({ ...old, ver: 6 }, "vin"), true); assert.equal(C.needs({ ...old, ver: 6 }, "receipt"), true);
+  const ok = { closedAt: 5, vin: "V", startCheck: "verified", endCheck: "verified", vinCheck: "verified", noParts: true };
+  assert.equal(C.grade(ok, k => k === "during", []).grade, "gold");
+});
+test("adding the VIN later keeps the jobs and miles from before it (12/25)", () => {
+  const jobs = [{ id: "a", vin: "", vehicle: "2020 Acura MDX", startMiles: 100, endMiles: 900 }, { id: "b", vin: "OTHER", vehicle: "2020 Acura MDX", startMiles: 5000 }];
+  assert.equal(C.lastKnownMiles(jobs, { name: "2020 Acura MDX", vin: "MINE" }), 900);
+  assert.equal(C.sameCar(jobs[1], { name: "2020 Acura MDX", vin: "MINE" }), false);
+});

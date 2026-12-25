@@ -49,7 +49,7 @@
     let best = null;
     for (const j of jobs || []) {
       if (!j || j.id === skipJobId) continue;
-      if (vehicleKey && keyOf(j) !== vehicleKey) continue;
+      if (vehicleKey && (typeof vehicleKey === "string" ? keyOf(j) !== vehicleKey : !sameCar(j, vehicleKey))) continue;
       for (const m of [j.startMiles, j.endMiles]) {
         if (typeof m === "number" && !isNaN(m) && (best == null || m > best)) best = m;
       }
@@ -58,6 +58,9 @@
   }
   // Jobs belong to a vehicle by VIN when there is one, otherwise by name.
   function keyOf(v) { return v ? (v.vin ? "vin:" + String(v.vin).toUpperCase() : "name:" + String(v.vehicle || v.name || "").toLowerCase().trim()) : ""; }
+
+  // Adding the VIN later can't lose the jobs from before it: those still go by the name.
+  function sameCar(job, v) { return !!job && !!v && (job.vin && v.vin ? keyOf(job) === keyOf(v) : keyOf({ name: job.vehicle || job.name }) === keyOf({ name: v.vehicle || v.name })); }
 
   // ---------- VIN ----------
   const VIN_VALUES = { A:1,B:2,C:3,D:4,E:5,F:6,G:7,H:8,J:1,K:2,L:3,M:4,N:5,P:7,R:9,S:2,T:3,U:4,V:5,W:6,X:7,Y:8,Z:9 };
@@ -102,6 +105,17 @@
     return { result: "noread", seen: [] };
   }
 
+  // ---------- what a job needs (12/25, Tom: the VIN and the receipt aren't a bonus) ----------
+  // Every open job, and everything finished from here on. Jobs finished before keep the rules they were finished under.
+  const strict = job => !!job && (!job.closedAt || job.ver >= 6);
+  function needs(job, kind) {
+    if (kind === "vin") return strict(job) || !!(job && job.ver >= 4 && job.vin);
+    if (kind === "receipt") return strict(job) && !job.noParts;
+    return ["odo_start", "before", "after", "odo_end"].includes(kind);
+  }
+  // A VIN photo with no VIN to match it to doesn't count yet.
+  const missingKinds = (job, order, has) => order.filter(k => needs(job, k) && (!has(k) || (k === "vin" && !job.vin)));
+
   // ---------- badge (12/24, Tom: photos being there isn't enough, they have to match) ----------
   // has(kind) = how many of that photo; missing = names of the photos it still needs.
   function grade(job, has, missing) {
@@ -114,7 +128,7 @@
     if (wait.length) return { grade: "waiting", why: ["The photos get checked when there's a signal"] };
     const more = [];
     if (!has("during") && !has("video")) more.push("photos or video of you doing the work");
-    if (!has("receipt")) more.push("a receipt");
+    if (!has("receipt") && !job.noParts) more.push("a receipt");
     return more.length ? { grade: "solid", why: [`Gold also needs ${more.join(" and ")}`] } : { grade: "gold", why: [] };
   }
   // A jump this big is probably a typo: 1,000 miles inside one job, 50,000 since the last one.
@@ -147,7 +161,7 @@
     "Protective gear: safety glasses, gloves, and welding gear if you weld.",
   ];
 
-  const api = { AMAZON_TAG, SAFETY, grade, bigJump, odometerCheck, milesMatcher, lastKnownMiles, keyOf, vinCheckDigitOk, findVins, vinCheck, amazonLink, toolsUsedBefore };
+  const api = { AMAZON_TAG, SAFETY, needs, missingKinds, sameCar, grade, bigJump, odometerCheck, milesMatcher, lastKnownMiles, keyOf, vinCheckDigitOk, findVins, vinCheck, amazonLink, toolsUsedBefore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.TWChecks = api;
 })(typeof self !== "undefined" ? self : this);
