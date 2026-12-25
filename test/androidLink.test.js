@@ -5,4 +5,7 @@ test("the Android app link file is there and right", () => {
   assert.ok(fs.existsSync(path.join(root, ".nojekyll")), "GitHub skips .well-known without this");
   assert.equal(links[0].target.package_name, "com.ownfixapp.app");
   for (const f of links[0].target.sha256_cert_fingerprints) assert.match(f, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+  // Google Play signs the app with its own keys, so phones that install from the store check these two, not ours
+  const has = start => links[0].target.sha256_cert_fingerprints.some(f => f.startsWith(start));
+  assert.ok(has("57:51:EB:CF:"), "Google Play's classical key"); assert.ok(has("F5:C0:7A:8C:"), "Google Play's post-quantum key");
 });
