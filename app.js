@@ -73,7 +73,7 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&a
 const miles = n => (n == null || n === "") ? "—" : Number(n).toLocaleString() + " mi";
 const hours = n => (n == null || n === "") ? "—" : Number(n).toLocaleString() + (Number(n) === 1 ? " hour" : " hours");
 const meter = x => x && x.gear ? hours : miles; // equipment runs on hours
-const nameOf = (job, kind) => (job && job.gear && { odo_start: "Hour meter", vin: "Serial number" }[kind]) || KINDS[kind].name;
+const nameOf = (job, kind) => (job && job.any && kind === "vin" && "House number") || (job && job.gear && { odo_start: "Hour meter", vin: "Serial number" }[kind]) || KINDS[kind].name;
 const $ = id => document.getElementById(id);
 async function sha256(blob) {
   if (!crypto.subtle) return "";
@@ -450,7 +450,7 @@ const Cam = {
       let taken = 0;
       const lbl = $("camLbl"), cnt = $("camCount"), done = $("camDone");
       lbl.textContent = nameOf(job, kind);
-      const aim = { odo_start: "Put the miles in this box", odo_end: "Put the miles in this box", vin: "Put the VIN in this box" }[kind];
+      const aim = { odo_start: "Put the miles in this box", odo_end: "Put the miles in this box", vin: "Put the VIN in this box" }[job.any ? "" : kind]; // a house: the whole front, not just the number
       $("camAim").style.display = aim ? "block" : "none"; $("camAimTxt").textContent = !aim ? "" : !job.gear ? aim : kind === "vin" ? "Put the serial number in this box" : "Put the hours in this box";
       const upd = () => {
         cnt.textContent = taken ? `${taken} taken` : "Pinch to zoom, tap to take it";
@@ -1157,6 +1157,11 @@ const App = {
       await DB.put("jobs", job);
     }
     if (!v.noVin) await this.gearNumber(job);
+    if (v.any) { // 12/26 (Tom): the house number does for a house what the VIN does for a truck
+      const r = await pop({ title: "Is this at your house?", text: "Take a photo of the front with the house number showing. It proves which house the work was done on.",
+        buttons: [{ text: "Open camera", cls: "gold", value: true }, { text: "Skip", cls: "ghost", value: false }] });
+      if (r.value) await Cam.shoot(job, "vin", { min: 1, max: 1 });
+    }
     await this.beforeWork(job);
   },
   async gearNumber(job) {
@@ -1217,13 +1222,13 @@ const App = {
       <button class="btn ghost" onclick="App.addVideo('${id}')">&#9679; Record job video</button>
       <button class="btn ghost" onclick="App.add('${id}','before')">+ More before photos</button>`;
     for (const k of ORDER) {
-      if (j.gear && (k === "odo_end" || k === "odo_start" && j.noMeter || k === "vin" && j.noVin)) continue;
+      if (j.gear && (k === "odo_end" || k === "odo_start" && j.noMeter || k === "vin" && j.noVin && !j.any)) continue;
       const away = (j.away || []).filter(p => p.kind === k);
       const list = photos.concat(away).filter(p => p.kind === k);
       const noParts = k === "receipt" && j.noParts && !list.length;
       const tag = noParts ? `<span class="have">✓ no parts bought</span>` : needed(j, k) ? (s.missing.includes(k) ? `<span class="need">needed</span>` : `<span class="have">✓ done</span>`) : `<span class="have">${list.length ? "✓ bonus" : "bonus"}</span>`;
       // 12/25 (Tom): the whole box is a button until the job is finished
-      const one = k === "vin" || k.startsWith("odo"), add = open ? `<button class="addt">${k === "vin" && list.length && !j.vin ? (j.gear ? "Enter<br>the number" : "Enter<br>the VIN") : one && list.length ? "Retake" : k === "video" ? "+<br>Record" : "+<br>Photo"}</button>` : "";
+      const one = k === "vin" || k.startsWith("odo"), add = open ? `<button class="addt">${k === "vin" && list.length && !j.vin && !j.any ? (j.gear ? "Enter<br>the number" : "Enter<br>the VIN") : one && list.length ? "Retake" : k === "video" ? "+<br>Record" : "+<br>Photo"}</button>` : "";
       h += `<div class="card sec${open ? " tap" : ""}"${open ? ` onclick="App.tapBox(event,'${id}','${k}')"` : ""}><h3>${nameOf(j, k)} ${tag}</h3>`;
       h += list.length ? `<div class="grid">${list.map(p => away.includes(p)
           ? `<div class="vtile" style="cursor:default"><small style="padding:4px">${fmt(p.takenAt)}<br>On the phone that took it</small></div>` : p.kind === "video"
@@ -1233,9 +1238,9 @@ const App = {
           : k === "during" ? (j.gear ? "Optional. You doing the work." : "Optional. A Gold record needs photos or video of the work.")
           : k === "oldpart" ? "Optional. Show why it had to go, and that it came off." : k === "newpart" ? "Optional. Get the part number in the picture before it goes on."
           : k === "receipt" ? (noParts ? "Nothing was bought for this job." : j.gear ? "Optional. Good to have on a big job." : "Your warranty company may ask for it.")
-          : !open ? "None." : k === "vin" ? (j.gear ? "The number sticker. It's usually under the seat or on the frame." : "The sticker on the driver's door, or the plate on the dash. On a motorcycle, the frame by the handlebars. It locks this job to your vehicle.")
+          : !open ? "None." : k === "vin" ? (j.any ? "Optional. The front of the house with the number showing, so a buyer knows it's the right one." : j.gear ? "The number sticker. It's usually under the seat or on the frame." : "The sticker on the driver's door, or the plate on the dash. On a motorcycle, the frame by the handlebars. It locks this job to your vehicle.")
           : k === "after" ? "The finished work. Take these any time before you finish the job." : k === "odo_end" ? "The miles when you're done. Take it any time before you finish the job." : "None yet."}</div>${add ? `<div class="grid">${add}</div>` : ""}`;
-      if (k === "vin" && j.gear && open && !j.vin) h += `<button class="btn ghost" onclick="App.noNum('${id}')">No number on it</button>`;
+      if (k === "vin" && j.gear && open && !j.vin && !j.any) h += `<button class="btn ghost" onclick="App.noNum('${id}')">No number on it</button>`;
       if (k === "receipt" && open && !list.length && !j.gear) h += `<button class="btn ghost" onclick="App.noParts('${id}')">${noParts ? "I did buy parts" : "No parts bought"}</button>`;
       if (k === "receipt") h += `${(j.parts || []).map((t, i) => `<div class="tool"><span>Part ${esc(t)}</span>${open ? `<button class="x" onclick="App.delPart('${id}',${i})" aria-label="Remove">&#10005;</button>` : ""}</div>`).join("")}
         ${open ? `<button class="btn ghost" onclick="App.addParts('${id}')">+ Part numbers</button>` : ""}`;
@@ -1323,7 +1328,7 @@ const App = {
   async fixCheck(id, kind, again) {
     const j = await DB.get("jobs", id);
     if (kind === "vin") {
-      await takeVin(j);
+      if (j.any) await retake(j, "vin"); else await takeVin(j);
       return this.job(id);
     } else {
       if (again || !(await latestPhoto(j, "odo_start"))) {

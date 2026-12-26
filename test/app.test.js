@@ -130,3 +130,8 @@ test("anything you drive on the road goes by its VIN; trailers and things you ha
   assert.match(app, /"Car, truck, motorcycle or motorhome"/);
   assert.doesNotMatch(app, /\bRVs?\b|trailer/i);
 });
+test("a house gets a house number photo, never the GPS (Tom 12/26)", () => {
+  const app = read("app.js");
+  assert.match(app, /kind === "vin" && "House number"/);
+  assert.match(app, /if \(j\.any\) await retake\(j, "vin"\); else await takeVin\(j\);/);
+});
