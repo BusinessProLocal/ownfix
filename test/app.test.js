@@ -142,3 +142,7 @@ test("the front picture comes from the camera, the front page is only the picked
   assert.match(app, /See \$\{old\.length\} job/, "jobs on something taken off can still be found");
   assert.match(app, /const v = vehicle\(\);\s*this\.atWork\(v, picked\);/);
 });
+test("on a job, the photos to take come before the extra buttons and the videos (Tom 12/26)", () => {
+  const app = read("app.js"), job = app.slice(app.indexOf("async job(id)")), boxes = job.indexOf("for (const k of ORDER)");
+  for (const later of ["+ Receipt</button>", "+ During photo", "Record job video", "+ More before photos", "Watch how-to videos", "<h3>Tools used"]) assert.ok(job.indexOf(later) > boxes, later);
+});

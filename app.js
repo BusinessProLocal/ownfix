@@ -1221,19 +1221,11 @@ const App = {
       ${j.safetySeenAt ? `<div class="chk ok">✓ Safety suggestions seen ${fmt(j.safetySeenAt)}</div>` : ""}
       ${Sync.on() ? (await Sync.isSaved(j) ? `<div class="chk ok">✓ Saved online ${fmt(Sync.savedAt(id))}</div>` : `<div class="chk dim">– Not saved online yet</div>`) : ""}
       ${j.restoredAt ? `<div class="chk dim">– Brought in from a backup ${fmtDate(j.restoredAt)}, fingerprints matched</div>` : ""}</div>
-    </div>
-    <a class="btn yt" href="${howToUrl(j)}" target="_blank" rel="noopener">&#9654; Watch how-to videos</a>
-    <div class="note" style="margin:-4px 0 12px">YouTube videos for ${esc(j.vehicle)}: ${esc(j.title)}</div>`;
+    </div>`;
     // still open = still fixable
     if (open && !settled(j.startCheck) && needed(j, "odo_start")) h += `<button class="btn ghost" onclick="App.fixCheck('${id}','odo_start')">Fix the ${j.gear ? "hours" : "starting miles"}</button>`;
     if (open && j.vinCheck === "notverified") h += `<button class="btn ghost" onclick="App.fixCheck('${id}','vin')">Take the ${j.gear ? "number" : "VIN"} photo again</button>`;
     if (open && j.endCheck === "notverified") h += `<button class="btn ghost" onclick="App.tap('${id}','odo_end')">Fix the ending miles</button>`;
-    if (open) h += `<div class="row2">
-        <button class="btn ghost" onclick="App.add('${id}','receipt')">+ Receipt</button>
-        <button class="btn ghost" onclick="App.add('${id}','during')">+ During photo</button>
-      </div>
-      <button class="btn ghost" onclick="App.addVideo('${id}')">&#9679; Record job video</button>
-      <button class="btn ghost" onclick="App.add('${id}','before')">+ More before photos</button>`;
     for (const k of ORDER) {
       if (j.gear && (k === "odo_end" || k === "odo_start" && j.noMeter || k === "vin" && j.noVin && !j.any)) continue;
       const away = (j.away || []).filter(p => p.kind === k);
@@ -1259,6 +1251,15 @@ const App = {
         ${open ? `<button class="btn ghost" onclick="App.addParts('${id}')">+ Part numbers</button>` : ""}`;
       h += `</div>`;
     }
+    // 12/26 (Tom): the photos that need taking come first, everything extra goes under them
+    if (open) h += `<div class="row2">
+        <button class="btn ghost" onclick="App.add('${id}','receipt')">+ Receipt</button>
+        <button class="btn ghost" onclick="App.add('${id}','during')">+ During photo</button>
+      </div>
+      <button class="btn ghost" onclick="App.addVideo('${id}')">&#9679; Record job video</button>
+      <button class="btn ghost" onclick="App.add('${id}','before')">+ More before photos</button>`;
+    h += `<a class="btn yt" href="${howToUrl(j)}" target="_blank" rel="noopener">&#9654; Watch how-to videos</a>
+    <div class="note" style="margin:-4px 0 12px">YouTube videos for ${esc(j.vehicle)}: ${esc(j.title)}</div>`;
     const tools = j.tools || [];
     const before = C.toolsUsedBefore(await DB.all("jobs"), j.title, j.id).filter(x => !tools.includes(x));
     const usual = open ? J.toolsFor(j.title).filter(x => !tools.concat(before).some(y => y.toLowerCase() === x.toLowerCase())) : [];
