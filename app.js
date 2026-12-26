@@ -598,8 +598,8 @@ async function vinWithCheck(job) {
     const r = c.result === "other"
       ? await pop({ title: "That VIN doesn't match", text: `The photo shows ${c.seen.map(esc).join(", ")}.<br>Your vehicle is ${esc(job.vin)}.`,
           buttons: [{ text: "Retake the photo", cls: "gold", value: "retake" }, { text: "Keep it (marked not verified)", cls: "ghost", value: "keep" }] })
-      : await pop({ title: `Couldn't read the ${word}`, text: `Can <b>you</b> read it in the photo? It should say<br><b>${esc(job.vin)}</b>${photo ? await closeUp(photo) : ""}`,
-          buttons: [{ text: "Yes, I can read it", cls: "gold", value: "photo" }, { text: "No, retake the photo", cls: "ghost", value: "retake" }, ...(job.gear ? [{ text: "Fix the number", cls: "ghost", value: "fix" }] : []), { text: "Keep it (marked not verified)", cls: "ghost", value: "keep" }] });
+      : await pop({ title: `Couldn't read the ${word}`, text: `${job.gear ? `Can <b>you</b> read it in the photo? It should say<br><b>${esc(job.vin)}</b>` : "The app has to read your VIN, because a warranty company will check it. Get closer or zoom in, turn on the light if it's dark, and hold still."}${photo ? await closeUp(photo) : ""}`,
+          buttons: [...(job.gear ? [{ text: "Yes, I can read it", cls: "gold", value: "photo" }, { text: "No, retake the photo", cls: "ghost", value: "retake" }] : [{ text: "Retake the photo", cls: "gold", value: "retake" }]), ...(job.gear ? [{ text: "Fix the number", cls: "ghost", value: "fix" }] : []), { text: "Keep it (marked not verified)", cls: "ghost", value: "keep" }] });
     if (r.value === "retake") { await retake(job, "vin"); continue; }
     if (r.value === "photo") return "photo";
     if (r.value === "fix") { await typeSerial(job, job.vin, "Type it just like it is on the sticker."); continue; }
@@ -696,7 +696,7 @@ async function checkLater() {
         const fresh = await DB.get("jobs", job.id);
         if (!fresh || fresh[field] !== "unread") continue;
         const saw = look(o.text).result;
-        fresh[field] = saw === "match" ? "verified" : kind === "vin" && saw === "noread" ? "photo" : "notverified"; // not readable isn't the same as wrong
+        fresh[field] = saw === "match" ? "verified" : job.gear && kind === "vin" && saw === "noread" ? "photo" : "notverified"; // not readable isn't the same as wrong
         await DB.put("jobs", fresh); changed = true;
       }
     }
@@ -759,7 +759,7 @@ const App = {
         <div class="carsub">${at != null ? (v.gear ? hours(at) : miles(at).replace(" mi", " miles")) + " &middot;" : ""}<button class="link" onclick="App.editVehicle()">Change</button></div></div>
         ${both ? "" : `<button class="link addcar" onclick="App.editVehicle(true)">+ Add a second vehicle or machine</button>`}
         <button class="btn gold go" onclick="App.newJob()">Start a new job</button>`;
-    } else h += `<div class="card"><h2>What do you fix?</h2><p class="note">Your car, truck, mower, tractor or equipment. Add it first.</p><button class="btn gold" onclick="App.editVehicle()">Add it</button></div>`;
+    } else h += `<div class="card"><h2>What do you fix?</h2><p class="note">Your car, truck, motorcycle, mower, tractor or equipment. Add it first.</p><button class="btn gold" onclick="App.editVehicle()">Add it</button></div>`;
     if (jobs.length) {
       const rows = [];
       let shots = 0, gold = 0;
@@ -1017,12 +1017,12 @@ const App = {
   async editVehicle(second) {
     const n = second ? (cars()[0] ? 1 : 0) : carOn(), v = (!second && cars()[n]) || {}, other = cars()[1 - n];
     if (!v.name) { // 12/26 (Tom): not just cars and trucks
-      const what = await pop({ title: "What are you adding?", text: "", buttons: [{ text: "Car or truck", cls: "gold", value: "car" }, { text: "Mower, tractor or equipment", cls: "gold", value: "gear" }, { text: "Cancel", cls: "ghost", value: false }] });
+      const what = await pop({ title: "What are you adding?", text: "If you drive it on the road, pick the first one.", buttons: [{ text: "Car, truck, motorcycle or motorhome", cls: "gold", value: "car" }, { text: "Mower, tractor or equipment", cls: "gold", value: "gear" }, { text: "Cancel", cls: "ghost", value: false }] });
       if (!what.value) return;
       if (what.value === "gear") return this.editGear(n, v, other);
     } else if (v.gear) return this.editGear(n, v, other);
     let vin = v.vin || "", name = v.name || "";
-    const how = await pop({ title: second ? "Second vehicle" : "Vehicle", text: "Scan the VIN sticker (driver's door) and we'll fill in the vehicle. Or type it in.<br><br>A scanned VIN goes to the U.S. government's free vehicle lookup to get the year, make and model.",
+    const how = await pop({ title: second ? "Second vehicle" : "Vehicle", text: "Scan the VIN (driver's door sticker, or the frame by the handlebars on a motorcycle) and we'll fill in the vehicle. Or type it in.<br><br>A scanned VIN goes to the U.S. government's free vehicle lookup to get the year, make and model.",
       buttons: [{ text: "Scan VIN with camera", cls: "gold", value: "scan" }, { text: "Type it in", cls: "ghost", value: "type" }, ...(v.name && other ? [{ text: "Take this vehicle off", cls: "danger", value: "off" }] : []), { text: "Cancel", cls: "ghost", value: false }] });
     if (!how.value) return;
     if (how.value === "off") return this.dropCar(n);
@@ -1136,7 +1136,7 @@ const App = {
     const m = await milesWithCheck(job, "odo_start", "Starting miles", last, "Your last job on this vehicle was at");
     job.startMiles = m.miles; job.startCheck = m.check;
     await DB.put("jobs", job);
-    await pop({ title: "Step 2: VIN plate", text: "Take a photo of the VIN sticker on the driver's door (or the VIN plate on the dash). It locks this job to your vehicle." });
+    await pop({ title: "Step 2: VIN plate", text: "Take a photo of the VIN sticker on the driver's door, or the VIN plate on the dash. On a motorcycle, it's on the frame by the handlebars. It locks this job to your vehicle." });
     await takeVin(job); // backing out is fine for now: the job can't be finished without it
     // 12/17 (Tom): safety reminder right before the before photos. Just a reminder; one button, saved as a record.
     await this.beforeWork(job);
@@ -1233,7 +1233,7 @@ const App = {
           : k === "during" ? (j.gear ? "Optional. You doing the work." : "Optional. A Gold record needs photos or video of the work.")
           : k === "oldpart" ? "Optional. Show why it had to go, and that it came off." : k === "newpart" ? "Optional. Get the part number in the picture before it goes on."
           : k === "receipt" ? (noParts ? "Nothing was bought for this job." : j.gear ? "Optional. Good to have on a big job." : "Your warranty company may ask for it.")
-          : !open ? "None." : k === "vin" ? (j.gear ? "The number sticker. It's usually under the seat or on the frame." : "The sticker on the driver's door, or the plate on the dash. It locks this job to your vehicle.")
+          : !open ? "None." : k === "vin" ? (j.gear ? "The number sticker. It's usually under the seat or on the frame." : "The sticker on the driver's door, or the plate on the dash. On a motorcycle, the frame by the handlebars. It locks this job to your vehicle.")
           : k === "after" ? "The finished work. Take these any time before you finish the job." : k === "odo_end" ? "The miles when you're done. Take it any time before you finish the job." : "None yet."}</div>${add ? `<div class="grid">${add}</div>` : ""}`;
       if (k === "vin" && j.gear && open && !j.vin) h += `<button class="btn ghost" onclick="App.noNum('${id}')">No number on it</button>`;
       if (k === "receipt" && open && !list.length && !j.gear) h += `<button class="btn ghost" onclick="App.noParts('${id}')">${noParts ? "I did buy parts" : "No parts bought"}</button>`;
@@ -1484,7 +1484,7 @@ ${body}</main></body></html>`;
     }
     // 12/25 (Tom): no VIN, no finished job
     if ((await missing()).includes("vin")) {
-      if (!(await ask("VIN needed", "Every job needs a photo of your VIN, so nobody can say it was a different vehicle. It's on the driver's door sticker, or the dash by the windshield.", j.vin || !(await latestPhoto(j, "vin")) ? "Take the VIN photo" : "Enter the VIN")).value) return this.job(id);
+      if (!(await ask("VIN needed", "Every job needs a photo of your VIN, so nobody can say it was a different vehicle. It's on the driver's door sticker, or the dash by the windshield. On a motorcycle, it's on the frame by the handlebars.", j.vin || !(await latestPhoto(j, "vin")) ? "Take the VIN photo" : "Enter the VIN")).value) return this.job(id);
       if (!(await takeVin(j))) return this.job(id);
     }
     const wrong = [needed(j, "odo_start") && !settled(j.startCheck) && (j.gear ? "the hours" : "the starting miles"), needed(j, "vin") && !settled(j.vinCheck) && (j.gear ? "the serial number" : "the VIN")].filter(Boolean);

@@ -157,11 +157,11 @@ test("a car with old and new part photos counts as photos of the work (12/26)", 
   assert.equal(C.grade(car, k => k === "oldpart" || k === "newpart", []).grade, "gold");
   assert.equal(C.grade(car, k => k === "newpart", []).grade, "solid");
 });
-test("a number the app can't read but a person can still counts: Solid, not 'not verified' (Tom 12/26)", () => {
+test("equipment: a number the app can't read but a person can still counts as Solid; a car's VIN has to be read by the app (Tom 12/26)", () => {
   const car = { closedAt: 5, ver: 6, vin: "V", startCheck: "verified", endCheck: "verified", vinCheck: "photo", noParts: true };
-  assert.equal(C.grade(car, () => 1, []).grade, "solid");
+  assert.equal(C.grade(car, () => 1, []).grade, "notverified");
   assert.equal(C.grade({ closedAt: 5, ver: 6, gear: true, noMeter: true, vin: "1B123H40567", vinCheck: "photo" }, () => 1, []).grade, "solid");
-  assert.equal(C.grade({ ...car, startCheck: "photo" }, () => 1, []).grade, "solid");
+  assert.equal(C.grade({ ...car, vinCheck: "verified" }, () => 1, []).grade, "gold");
   const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8");
   assert.match(app, /p\.kind === "vin" \? 1600 : 640/, "the shared report keeps the number big enough to zoom in on");
 });

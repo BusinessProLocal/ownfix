@@ -140,12 +140,13 @@
     if (missing.length) return { grade: "incomplete", why: missing.map(name => `Missing: ${name.toLowerCase()}`) };
     const checks = job.gear ? [...(job.noMeter ? [] : [["Hours", job.startCheck]]), ...(job.noVin ? [] : [["Serial number", job.vin ? job.vinCheck : "none"]])]
       : [["Starting miles", job.startCheck], ["Ending miles", job.endCheck], ["VIN", job.vin ? job.vinCheck : "none"]];
-    // "photo" (12/26, Tom): the app couldn't read the number, but a person can see it in the picture. Good record, just not Gold.
-    const bad = checks.filter(([, v]) => v !== "verified" && v !== "unread" && v !== "photo");
+    // "photo" (12/26, Tom): equipment only. The app couldn't read the number, but a person can see it in the picture: good record, just not Gold.
+    // A car or truck may be under warranty, so the app has to read its VIN.
+    const bad = checks.filter(([, v]) => v !== "verified" && v !== "unread" && !(v === "photo" && job.gear));
     if (bad.length) return { grade: "notverified", why: bad.map(([name, v]) => v === "none" ? (job.gear ? "No serial number to match" : "No VIN on this vehicle to match") : v ? `${name} didn't match the photo` : `${name} never got checked`) };
     const wait = checks.filter(([, v]) => v === "unread");
     if (wait.length) return { grade: "waiting", why: ["The photos get checked when there's a signal"] };
-    if ((job.gear ? !job.noVin : true) && job.vinCheck === "photo") return { grade: "solid", why: [`The app couldn't read the ${job.gear ? "serial number" : "VIN"}. Zoom in on the photo to check it.`] };
+    if (job.gear && !job.noVin && job.vinCheck === "photo") return { grade: "solid", why: ["The app couldn't read the serial number. Zoom in on the photo to check it."] };
     if (job.gear) return job.noVin ? { grade: "photo", why: ["Gold also needs a number to match"] } : { grade: "gold", why: [] };
     const more = [];
     if (!has("during") && !has("video") && !(has("oldpart") && has("newpart"))) more.push("photos or video of you doing the work");

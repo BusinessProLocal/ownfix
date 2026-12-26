@@ -125,3 +125,8 @@ test("nothing closes the door on VIN reports or Auto Advocate, and the VIN looku
   assert.match(app, /text: "Skip for now"/);
   assert.ok(J.search("blade", true).length && !J.search("blade").some(x => /sharpened/.test(x.title)));
 });
+test("anything you drive on the road goes by its VIN; trailers and things you haul aren't offered there (Tom 12/26)", () => {
+  const app = read("app.js");
+  assert.match(app, /"Car, truck, motorcycle or motorhome"/);
+  assert.doesNotMatch(app, /\bRVs?\b|trailer/i);
+});
