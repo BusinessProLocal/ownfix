@@ -132,6 +132,16 @@
   #view { position:fixed; inset:0; background:#000; z-index:65; display:none; flex-direction:column; align-items:center; justify-content:center; padding:10px; }
   #view img { max-width:100%; max-height:80vh; border:1px solid #fff; border-radius:8px; }
   .checks { margin-top:8px; }
+  .ticks { margin-top:12px; }
+  .tick { display:flex; align-items:center; gap:10px; padding:6px 0; font-size:16px; font-weight:700; }
+  .tick i { flex:none; width:26px; height:26px; border:3px solid var(--dim); border-radius:6px; display:grid; place-items:center; font-style:normal; font-size:18px; line-height:1; }
+  .tick.todo i { border-color:var(--red,#c8102e); }
+  .sec h3.boxed { display:flex; align-items:center; gap:12px; } .sec h3.boxed b { flex:1; text-align:left; font-weight:inherit; }
+  .box { flex:none; width:42px; height:42px; border:4px solid var(--dim); border-radius:9px; display:grid; place-items:center; font:700 30px/1 Arial,sans-serif; color:#fff; }
+  .box.todo { border-color:#c8102e; } .box.done { background:var(--ok); border-color:var(--ok); }
+  .tick.done i { background:var(--ok); border-color:var(--ok); color:#fff; }
+  .tick span { text-align:left; } .tick small { display:block; margin:0; text-align:left; font-size:13px; font-weight:400; color:var(--dim); }
+  .tick.todo small { color:var(--warn); }
   .chk { font-size:13px; margin-top:3px; }
   .chk.ok { color:var(--ok); } .chk.warn { color:var(--warn); } .chk.dim { color:var(--dim); }
   .tool { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); }
@@ -146,6 +156,7 @@
   #cam.soft #camAim { border-color:#ff1a35; } #cam.sharp #camAim { border-color:#19c04b; }
   #camFocus { display:none; position:absolute; left:50%; transform:translateX(-50%); bottom:calc(17dvh + env(safe-area-inset-bottom) + 100px); padding:6px 18px; border-radius:20px; color:#fff; font-weight:bold; font-size:17px; white-space:nowrap; pointer-events:none; }
   #cam.soft #camFocus { display:block; background:#c8102e; } #cam.sharp #camFocus { display:block; background:#12813a; }
+  .btn.navy { background:#0a1c3f; border-color:#0a1c3f; color:#fff; }
   .work { text-align:center; margin-top:24px; } .work h2 { font-size:28px; margin:4px 0; } .work .note { margin:0; }
   .go small { display:block; font:400 16px/1.3 Arial,sans-serif; letter-spacing:0; text-transform:none; margin-top:4px; }
   #view .zoomer { max-width:100%; max-height:62vh; display:flex; justify-content:center; }
@@ -192,6 +203,6 @@
 <script src="joblist.js?v=8"></script>
 <script src="backup.js?v=8"></script>
 <script src="sync.js?v=12"></script>
-<script src="app.js?v=21"></script>
+<script src="app.js?v=22"></script>
 </body>
 </html>

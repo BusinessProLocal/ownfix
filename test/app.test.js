@@ -139,7 +139,7 @@ test("the front picture comes from the camera, the front page is only the picked
   const app = read("app.js"), at = app.indexOf("async carPhoto()"), photo = app.slice(at, app.indexOf("async install()", at));
   assert.ok(at > 0); assert.match(photo, /Cam\.grab\(/); assert.doesNotMatch(photo, /type = "file"/);
   assert.match(app, /every\.filter\(j => C\.sameCar\(j, v\)\)/);
-  assert.match(app, /See \$\{old\.length\} job/, "jobs on something taken off can still be found");
+  assert.match(app, /See all my jobs/); assert.match(app, /Things you took off/, "jobs on something taken off can still be found");
   assert.match(app, /const v = vehicle\(\);\s*this\.atWork\(v, picked\);/);
 });
 test("on a job, the photos to take come before the extra buttons and the videos (Tom 12/26)", () => {
@@ -147,4 +147,14 @@ test("on a job, the photos to take come before the extra buttons and the videos 
   for (const later of ["Watch how-to videos", "<h3>Tools used"]) assert.ok(job.indexOf(later) > boxes, later);
   assert.doesNotMatch(app, /\+ Receipt<|\+ During photo|\+ More before photos/, "each of those has its own box");
   assert.match(app, /class="opt">Optional</); assert.match(app, /class="need">Needed</);
+});
+test("every job is one tap from the front page, and the top of a job has check boxes (Tom 12/26)", () => {
+  const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8");
+  assert.match(app, /onclick="App\.jobs\(\)">See all my jobs</);
+  assert.match(app, /class="ticks">\$\{doneList\(j, s\)\}/);
+});
+test("every photo box has a big check box, and receipts are just Receipts (Tom 12/26)", () => {
+  const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8");
+  assert.match(app, /<i class="box \$\{done \? "done"/);
+  assert.match(app, /receipt:\s+\{ name: "Receipts" \}/);
 });

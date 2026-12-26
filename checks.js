@@ -117,7 +117,7 @@
       hist[soft[i]]++;
     }
     for (let y = 2; y < h - 1; y++) for (let x = 2; x < w - 1; x++) { const i = y * w + x; steps[Math.max(Math.abs(soft[i] - soft[i - 1]), Math.abs(soft[i] - soft[i - w]))]++; }
-    const at = (list, part) => { let sum = 0; for (let v = 0; v < 256; v++) { sum += list[v]; if (sum >= n * part) return v; } return 255; };
+    const at = (list, part) => { const all = list.reduce((a, b) => a + b, 0); let sum = 0; for (let v = 0; v < 256; v++) { sum += list[v]; if (sum >= all * part) return v; } return 255; };
     const range = at(hist, 0.985) - at(hist, 0.01);
     if (range < 25) return 0; // too dark, or nothing there to focus on
     return Math.max(0, at(steps, 0.98) - 3 * at(steps, 0.5)) / range; // whatever jumps are everywhere is grain, not edges

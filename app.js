@@ -24,7 +24,7 @@ const KINDS = {
   during:    { name: "During photos" },
   newpart:   { name: "New part going on" },
   video:     { name: "Job videos" },
-  receipt:   { name: "Parts receipts" },
+  receipt:   { name: "Receipts" },
   after:     { name: "After photos" },
   odo_end:   { name: "Ending odometer" },
 };
@@ -744,6 +744,15 @@ const CHECK_TXT = {
   photo: ["ok", "✓ in the photo, zoom in to read it"],
   notverified: ["warn", "⚠ not verified by the photo"],
 };
+// 12/26 (Tom): a check box next to everything the job calls for, so you can see what's done and what isn't
+function doneList(j, s) {
+  const checkOf = { odo_start: j.startCheck, odo_end: j.endCheck, vin: j.vinCheck };
+  return ORDER.filter(k => needed(j, k) || s.n(k)).map(k => {
+    const want = needed(j, k), done = want ? !s.missing.includes(k) : true, v = checkOf[k], again = done && v === "notverified";
+    const word = again ? CHECK_TXT[v][1] : !done ? "Still needed" : k === "receipt" && j.noParts && !s.n(k) ? "No parts bought" : v && CHECK_TXT[v] ? CHECK_TXT[v][1] : "";
+    return `<div class="tick ${again || !done ? "todo" : "done"}"><i>${again || !done ? "" : "&#10003;"}</i><span>${esc(nameOf(j, k))}${word ? `<small>${esc(word)}</small>` : ""}</span></div>`;
+  }).join("");
+}
 function checkLine(label, v) {
   if (!v || !CHECK_TXT[v]) return "";
   const [cls, txt] = CHECK_TXT[v];
@@ -767,13 +776,38 @@ const App = {
   },
   url(blob) { const u = URL.createObjectURL(blob); this.urls.push(u); return u; },
 
+  // 12/26 (Tom): one place to find every job, under the thing it was done on
+  async jobRow(j, named) {
+    const ph = (await DB.photosFor(j.id)).sort((a, b) => a.takenAt - b.takenAt), s = status(j, ph), stills = ph.filter(p => p.kind !== "video");
+    const thumb = stills.find(p => p.kind === "after") || stills.find(p => p.kind === "before") || stills[0], span = J.spanText(J.workSpan(ph.concat(j.away || [])));
+    return `<button class="jobrow" onclick="App.job('${j.id}')">
+        <div class="thumb">${thumb ? `<img src="${this.url(thumb.blob)}" alt="">` : "No photo"}</div>
+        <div><b>${esc(j.title)}</b><small>${j.closedAt ? `${fmtDate(j.closedAt)}${span ? " &middot; " + span : ""}` : `Started ${fmtDate(j.startedAt)}`}</small>${named ? `<small>${esc(j.vehicle)}</small>` : ""}${s.pill}</div></button>`;
+  },
+  async jobs() {
+    this.go("jobs");
+    const all = (await DB.all("jobs")).sort((a, b) => (b.closedAt || b.startedAt) - (a.closedAt || a.startedAt)), mine = cars().filter(Boolean);
+    let h = `<h1 class="head">My jobs</h1>`;
+    if (!all.length) h += `<p class="note">No jobs yet. They show up here as soon as you start one.</p>`;
+    for (const c of mine) {
+      const list = all.filter(j => C.sameCar(j, c));
+      h += `<h2 class="head">${esc(c.name)}</h2>`;
+      if (!list.length) h += `<p class="note">No jobs yet.</p>`;
+      for (const j of list) h += await this.jobRow(j);
+    }
+    const old = all.filter(j => !mine.some(c => C.sameCar(j, c)));
+    if (old.length) { h += `<h2 class="head">Things you took off</h2>`; for (const j of old) h += await this.jobRow(j, true); }
+    $("main").innerHTML = h;
+    scrollTo(0, 0);
+  },
+
   async home() {
     this.go("home");
     const v = vehicle();
     const every = (await DB.all("jobs")).sort((a, b) => b.startedAt - a.startedAt);
-    // 12/26 (Tom): pick the house and it's only the house. Jobs on something that was taken off are one tap away.
+    // 12/26 (Tom): pick the house and it's only the house. Every job is under See all my jobs.
     const old = every.filter(j => !cars().some(c => c && C.sameCar(j, c)));
-    const jobs = !v || this.oldJobs ? old : every.filter(j => C.sameCar(j, v)), going = v && !this.oldJobs && jobs.find(j => !j.closedAt);
+    const jobs = !v ? old : every.filter(j => C.sameCar(j, v)), going = v && jobs.find(j => !j.closedAt);
     if (!v && !jobs.length && !installed() && !Sync.on() && !localStorage.getItem("tw_hello")) return this.hello();
     let h = "";
     if (deferredInstall) h += `<button class="btn ghost" onclick="App.install()">Install OwnFix on this phone</button>`;
@@ -786,7 +820,8 @@ const App = {
         <div class="carname">${esc(v.name)}</div>
         <div class="carsub">${at != null ? (v.gear ? hours(at) : miles(at).replace(" mi", " miles")) + " &middot;" : ""}<button class="link" onclick="App.editVehicle()">Change</button></div></div>
         ${both ? "" : `<button class="link addcar" onclick="App.editVehicle(true)">+ Add something else you fix</button>`}
-        ${going ? `<button class="btn gold go" onclick="App.job('${going.id}')">Keep going<small>${esc(going.title)}</small></button><button class="btn ghost" onclick="App.newJob()">Start a different job</button>` : `<button class="btn gold go" onclick="App.newJob()">Start a new job</button>`}`;
+        ${going ? `<button class="btn gold go" onclick="App.job('${going.id}')">Keep going<small>${esc(going.title)}</small></button><button class="btn ghost" onclick="App.newJob()">Start a different job</button>` : `<button class="btn gold go" onclick="App.newJob()">Start a new job</button>`}
+        ${every.length ? `<button class="btn navy" onclick="App.jobs()">See all my jobs</button>` : ""}`;
     } else h += `<div class="card"><h2>What do you fix?</h2><p class="note">Your car, truck, motorcycle, mower, tractor, equipment, even your house. Add it first.</p><button class="btn gold" onclick="App.editVehicle()">Add it</button></div>`;
     if (jobs.length) {
       const rows = [];
@@ -804,18 +839,15 @@ const App = {
         return `<div class="gauge"><svg viewBox="0 0 80 46" fill="none" stroke-width="7" stroke-linecap="round" aria-hidden="true"><path stroke="#d9e0ee" d="M8 40a32 32 0 0 1 64 0"/>${n ? `<path stroke="#c8102e" d="M8 40A32 32 0 0 1 ${x} ${y}"/>` : ""}</svg><b>${n.toLocaleString()}</b><span>${label}</span></div>`;
       };
       h += `<div class="gauges">${gauge(done, done === 1 ? "Job done" : "Jobs done")}${gauge(shots, shots === 1 ? "Photo" : "Photos")}${gauge(gold, gold === 1 ? "Gold record" : "Gold records")}</div>`;
-      const show = this.allJobs ? rows : rows.slice(0, 5);
-      h += `<h2 class="head">${this.oldJobs ? "Jobs on things you took off" : "Recent jobs"}</h2>` + show.map(({ j, s, span, thumb }) => `<button class="jobrow" onclick="App.job('${j.id}')">
+      const show = rows.slice(0, 5);
+      h += `<h2 class="head">Recent jobs</h2>` + show.map(({ j, s, span, thumb }) => `<button class="jobrow" onclick="App.job('${j.id}')">
         <div class="thumb">${thumb ? `<img src="${this.url(thumb.blob)}" alt="">` : "No photo"}</div>
-        <div><b>${esc(j.title)}</b><small>${j.closedAt ? `${fmtDate(j.closedAt)}${span ? " &middot; " + span : ""}` : `Started ${fmtDate(j.startedAt)}`}</small>${this.oldJobs || !v ? `<small>${esc(j.vehicle)}</small>` : ""}${s.pill}</div></button>`).join("");
-      if (rows.length > show.length) h += `<button class="btn ghost" onclick="App.allJobs=true;App.home()">See all ${rows.length} jobs</button>`;
+        <div><b>${esc(j.title)}</b><small>${j.closedAt ? `${fmtDate(j.closedAt)}${span ? " &middot; " + span : ""}` : `Started ${fmtDate(j.startedAt)}`}</small>${!v ? `<small>${esc(j.vehicle)}</small>` : ""}${s.pill}</div></button>`).join("");
       if (v && jobs.some(j => j.closedAt && C.sameCar(j, v))) h += `<button class="btn ghost" onclick="App.record()">OwnFix Report (for selling)</button>`;
     } else {
       h += `<h2 class="head">How it works</h2>` + [["Take a before photo", "It's stamped with the date and time."], ["Do the work", "Add your parts, tools and receipts."], ["Take an after photo", "Finish the job and your record is locked."]]
         .map(([t, s], i) => `<div class="step"><i>${i + 1}</i><div><b>${t}</b><small>${s}</small></div></div>`).join("");
     }
-    if (v && this.oldJobs) h += `<button class="btn ghost" onclick="App.oldJobs=false;App.home()">Back to ${esc(v.name)}</button>`;
-    else if (v && old.length) h += `<button class="link" onclick="App.oldJobs=true;App.allJobs=false;App.home()">See ${old.length} job${old.length > 1 ? "s" : ""} on something you took off</button>`;
     h += `<div id="online">${await this.onlineCard(every)}</div>`;
     if (!Sync.on()) h += `<button class="link" onclick="App.newPhone()">Got a new phone? Bring your records over.</button>`;
     h += FOOT;
@@ -1042,7 +1074,7 @@ const App = {
 
   async install() { if (!deferredInstall) return; deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; this.home(); },
 
-  pickCar(n) { this.oldJobs = this.allJobs = false; localStorage.setItem("tw_car", String(n)); this.home(); },
+  pickCar(n) { localStorage.setItem("tw_car", String(n)); this.home(); },
   async editVehicle(second) {
     const n = second ? (cars()[0] ? 1 : 0) : carOn(), v = (!second && cars()[n]) || {}, other = cars()[1 - n];
     if (!v.name) { // 12/26 (Tom): not just cars and trucks
@@ -1241,7 +1273,8 @@ const App = {
       </div>`}
       ${j.endMiles != null && j.startMiles != null ? `<div class="note" style="margin-top:6px">Driven during the job: ${miles(j.endMiles - j.startMiles)}</div>` : ""}
       ${span ? `<div class="note" style="margin-top:6px">Before to after photos: ${span}</div>` : ""}
-      <div class="checks">${checkLine(j.gear ? "Hours" : "Starting miles", j.startCheck)}${checkLine("Ending miles", j.endCheck)}${checkLine(nameOf(j, "vin"), j.vinCheck)}${j.gear && j.noVin && !j.any ? `<div class="chk dim">– No number on it</div>` : ""}
+      <div class="ticks">${doneList(j, s)}</div>
+      <div class="checks">${j.gear && j.noVin && !j.any ? `<div class="chk dim">– No number on it</div>` : ""}
       ${j.safetySeenAt ? `<div class="chk ok">✓ Safety suggestions seen ${fmt(j.safetySeenAt)}</div>` : ""}
       ${Sync.on() ? (await Sync.isSaved(j) ? `<div class="chk ok">✓ Saved online ${fmt(Sync.savedAt(id))}</div>` : `<div class="chk dim">– Not saved online yet</div>`) : ""}
       ${j.restoredAt ? `<div class="chk dim">– Brought in from a backup ${fmtDate(j.restoredAt)}, fingerprints matched</div>` : ""}</div>
@@ -1255,10 +1288,11 @@ const App = {
       const away = (j.away || []).filter(p => p.kind === k);
       const list = photos.concat(away).filter(p => p.kind === k);
       const noParts = k === "receipt" && j.noParts && !list.length;
-      const tag = noParts ? `<span class="have">✓ No parts bought</span>` : needed(j, k) ? (s.missing.includes(k) ? `<span class="need">Needed</span>` : `<span class="have">✓ Done</span>`) : list.length ? `<span class="have">✓ Added</span>` : `<span class="opt">Optional</span>`;
+      const tag = noParts ? `<span class="have">No parts bought</span>` : needed(j, k) ? (s.missing.includes(k) ? `<span class="need">Needed</span>` : "") : list.length ? "" : `<span class="opt">Optional</span>`;
+      const redo = { odo_start: j.startCheck, odo_end: j.endCheck, vin: j.vinCheck }[k] === "notverified", done = !redo && (noParts || (needed(j, k) ? !s.missing.includes(k) : list.length > 0));
       // 12/25 (Tom): the whole box is a button until the job is finished
       const one = k === "vin" || k.startsWith("odo"), add = open ? `<button class="addt">${k === "vin" && list.length && !j.vin && !j.any ? (j.gear ? "Enter<br>the number" : "Enter<br>the VIN") : one && list.length ? "Retake" : k === "video" ? "+<br>Record" : "+<br>Photo"}</button>` : "";
-      h += `<div class="card sec${open ? " tap" : ""}"${open ? ` onclick="App.tapBox(event,'${id}','${k}')"` : ""}><h3>${nameOf(j, k)} ${tag}</h3>`;
+      h += `<div class="card sec${open ? " tap" : ""}"${open ? ` onclick="App.tapBox(event,'${id}','${k}')"` : ""}><h3 class="boxed"><i class="box ${done ? "done" : redo || needed(j, k) ? "todo" : ""}" role="img" aria-label="${done ? "Done" : "Not done"}">${done ? "&#10003;" : ""}</i><b>${nameOf(j, k)}</b>${tag}</h3>`;
       h += list.length ? `<div class="grid">${list.map(p => away.includes(p)
           ? `<div class="vtile" style="cursor:default"><small style="padding:4px">${fmt(p.takenAt)}<br>On the phone that took it</small></div>` : p.kind === "video"
           ? `<div class="vtile" onclick="App.view('${p.id}')"><span>&#9654;</span><small>${mmss(p.secs || 0)}</small></div>`
@@ -1266,7 +1300,7 @@ const App = {
         : `<div class="empty">${k === "video" ? `Record the job in the app: stamped, fingerprinted and locked to this job.${j.gear ? "" : " A Gold record needs photos or video of the work."}`
           : k === "during" ? (j.gear ? "You doing the work." : "A Gold record needs photos or video of the work.")
           : k === "oldpart" ? "Show why it had to go, and that it came off." : k === "newpart" ? "Get the part number in the picture before it goes on."
-          : k === "receipt" ? (noParts ? "Nothing was bought for this job." : j.gear ? "Good to have on a big job." : "Your warranty company may ask for it.")
+          : k === "receipt" ? (noParts ? "Nothing was bought for this job." : j.any ? "Good to have on a big job, like a remodel." : j.gear ? "Good to have on a big job." : "Your warranty company may ask for it.")
           : !open ? "None." : k === "vin" ? (j.any ? "The front of the house with the number showing, so a buyer knows it's the right one." : j.gear ? "The number sticker. It's usually under the seat or on the frame." : "The sticker on the driver's door, or the plate on the dash. On a motorcycle, the frame by the handlebars. It locks this job to your vehicle.")
           : k === "after" ? "The finished work. Take these any time before you finish the job." : k === "odo_end" ? "The miles when you're done. Take it any time before you finish the job." : "None yet."}</div>${add ? `<div class="grid">${add}</div>` : ""}`;
       if (k === "vin" && j.gear && open && !j.vin && !j.any) h += `<button class="btn ghost" onclick="App.noNum('${id}')">No number on it</button>`;
