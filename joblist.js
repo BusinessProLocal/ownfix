@@ -51,18 +51,43 @@
       ["Window regulator", "Trim tool set, Socket set, Screwdriver set"]
     ]]
   ];
+  // 12/26 (Tom): mowers, tractors and equipment
+  const GEAR = [
+    ["Engine and fluids", [
+      ["Engine oil and filter", "Drain pan, Oil filter wrench, Socket set, Funnel"],
+      ["Spark plug", "Spark plug socket, Gap tool"],
+      ["Air filter", "Screwdriver set"],
+      ["Fuel filter", "Pliers, Screwdriver set, Drain pan"],
+      ["Carburetor cleaning", "Screwdriver set, Socket set, Carburetor cleaner"],
+      ["Hydraulic fluid and filter", "Drain pan, Oil filter wrench, Wrench set, Funnel"],
+      ["Coolant", "Drain pan, Funnel, Pliers"]
+    ]],
+    ["Moving parts", [
+      ["Blades sharpened or replaced", "Socket set, Breaker bar, Torque wrench, Gloves"],
+      ["Belt replacement", "Socket set, Wrench set, Pliers"],
+      ["Grease fittings", "Grease gun, Rags"],
+      ["Bearings or bushings", "Socket set, Bearing puller, Hammer"],
+      ["Hydraulic hose", "Wrench set, Drain pan, Gloves"],
+      ["Tires, wheels or tracks", "Jack, Socket set, Torque wrench"]
+    ]],
+    ["Electrical", [
+      ["Battery", "Wrench set, Terminal cleaner"],
+      ["Starter or solenoid", "Socket set, Multimeter"]
+    ]]
+  ];
   const clean = s => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  const ALL = LIST.flatMap(([group, jobs]) => jobs.map(([title, tools]) => ({ group, title, tools: tools ? tools.split(", ") : [] })));
+  const flat = list => list.flatMap(([group, jobs]) => jobs.map(([title, tools]) => ({ group, title, tools: tools ? tools.split(", ") : [] })));
+  const ALL = flat(LIST), GEAR_ALL = flat(GEAR);
 
   // Every word typed has to show up in the job (or its group), in any order: "rear pads", "fluid trans".
-  function search(typed) {
+  function search(typed, gear) {
     const words = clean(typed).split(" ").filter(Boolean);
-    return ALL.filter(job => words.every(w => clean(job.title + " " + job.group).includes(w)));
+    return (gear ? GEAR_ALL : ALL).filter(job => words.every(w => clean(job.title + " " + job.group).includes(w)));
   }
   // "Transmission fluid change, front and rear" still finds the transmission job's tools.
   function toolsFor(title) {
     const t = clean(title);
-    const hit = ALL.filter(job => t.startsWith(clean(job.title))).sort((a, b) => b.title.length - a.title.length)[0];
+    const hit = ALL.concat(GEAR_ALL).filter(job => t.startsWith(clean(job.title))).sort((a, b) => b.title.length - a.title.length)[0];
     return hit ? hit.tools : [];
   }
   // Time from the first before photo to the first after photo: nobody types it, the stamps say it.
@@ -84,7 +109,7 @@
     const next = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000].find(x => n < x) || n || 1;
     return Math.max(0, Math.min(1, n / next));
   }
-  const api = { LIST, ALL, search, toolsFor, workSpan, spanText, gaugeFill, clean };
+  const api = { LIST, ALL, GEAR, GEAR_ALL, search, toolsFor, workSpan, spanText, gaugeFill, clean };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.TWJobs = api;
 })(typeof self !== "undefined" ? self : this);

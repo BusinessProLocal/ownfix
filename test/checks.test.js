@@ -129,3 +129,31 @@ test("adding the VIN later keeps the jobs and miles from before it (12/25)", () 
   assert.equal(C.lastKnownMiles(jobs, { name: "2020 Acura MDX", vin: "MINE" }), 900);
   assert.equal(C.sameCar(jobs[1], { name: "2020 Acura MDX", vin: "MINE" }), false);
 });
+test("equipment (Tom 12/26): before and after, the number and hours if it has them, never a receipt; no number can't be Gold", () => {
+  const order = ["odo_start", "vin", "before", "oldpart", "during", "newpart", "video", "receipt", "after", "odo_end"], none = () => 0, all = () => 1;
+  const g = over => ({ ver: 6, closedAt: null, gear: true, vin: "", ...over });
+  assert.deepEqual(C.missingKinds(g(), order, none), ["odo_start", "vin", "before", "after"]);
+  assert.deepEqual(C.missingKinds(g({ noVin: true, noMeter: true }), order, none), ["before", "after"]);
+  assert.deepEqual(C.missingKinds(g(), order, all), ["vin"], "a sticker photo with no number isn't enough");
+  const done = { closedAt: 5, vin: "1B123H40567", vinCheck: "verified", startCheck: "verified" };
+  assert.equal(C.grade(g(done), none, []).grade, "gold");
+  assert.equal(C.grade(g({ ...done, startCheck: undefined, noMeter: true }), none, []).grade, "gold");
+  assert.equal(C.grade(g({ closedAt: 5, noVin: true, noMeter: true }), none, []).grade, "photo");
+  assert.equal(C.grade(g({ ...done, vinCheck: "notverified" }), none, []).grade, "notverified");
+  assert.equal(C.grade(g({ ...done, startCheck: "notverified" }), none, []).grade, "notverified");
+});
+test("serial numbers: found on the sticker, matched with letters the reader mixes up, never a short accident (12/26)", () => {
+  assert.equal(C.findSerial("CRAFTSMAN\nMODEL 247.288820\nSERIAL NO: 1B123H40567"), "1B123H40567");
+  assert.equal(C.findSerial("JOHN DEERE S/N 1M0X350AKLM123456"), "1M0X350AKLM123456");
+  assert.equal(C.findSerial("glare"), "");
+  assert.equal(C.serialCheck("SER 1BI23H4O567", "1B123H40567", true).result, "match");
+  assert.equal(C.serialCheck("SER 1B123H40568", "1B123H40567", true).result, "noread");
+  assert.equal(C.serialCheck("12345", "12", true).result, "noread");
+  assert.equal(C.serialCheck("", "1B123H40567", false).result, "unread");
+  assert.equal(C.odometerCheck("45.2", 45, true, 2).result, "match");
+});
+test("a car with old and new part photos counts as photos of the work (12/26)", () => {
+  const car = { closedAt: 5, ver: 6, vin: "V", startCheck: "verified", endCheck: "verified", vinCheck: "verified", noParts: true };
+  assert.equal(C.grade(car, k => k === "oldpart" || k === "newpart", []).grade, "gold");
+  assert.equal(C.grade(car, k => k === "newpart", []).grade, "solid");
+});

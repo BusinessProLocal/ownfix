@@ -11,7 +11,7 @@
   //  "nomatch"  the photo has numbers, but not the typed miles
   //  "nodigits" no numbers at all in the photo (a laptop, a wall, a blurry shot)
   //  "unread"   the reader couldn't run (no signal the first time, old phone)
-  function odometerCheck(ocrText, typedMiles, readerRan) {
+  function odometerCheck(ocrText, typedMiles, readerRan, shortest = 3) { // an hour meter can be 2 digits
     if (!readerRan) return { result: "unread", seen: [] };
     const typed = String(typedMiles == null ? "" : typedMiles).replace(/\D/g, "");
     const text = String(ocrText || "");
@@ -19,7 +19,7 @@
       .map(g => g.replace(/[^\d]/g, ""))
       .filter(g => g.length >= 1);
     const seen = [...new Set(groups.filter(g => g.length >= 3))].slice(0, 4);
-    if (!groups.some(g => g.length >= 3)) return { result: "nodigits", seen: [] };
+    if (!groups.some(g => g.length >= shortest)) return { result: "nodigits", seen: [] };
     if (!typed) return { result: "nomatch", seen };
     // Digits split apart on one line still count ("98 7 02"), but the number has to be whole:
     // 12,348 typed for 112,348 on the dash is not a match (12/24).
@@ -105,10 +105,27 @@
     return { result: "noread", seen: [] };
   }
 
+  // ---------- equipment (12/26, Tom: mowers, tractors, anything you fix yourself) ----------
+  // The number on the sticker, not a VIN: any length. Readers mix up O/0, Q/0, I/1 and L/1, so both sides get the same treatment.
+  const plainSerial = s => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/[OQ]/g, "0").replace(/[IL]/g, "1");
+  function serialCheck(ocrText, onFile, readerRan) {
+    if (!readerRan) return { result: "unread", seen: [] };
+    const want = plainSerial(onFile);
+    return want.length >= 4 && plainSerial(ocrText).includes(want) ? { result: "match", seen: [onFile] } : { result: "noread", seen: [] };
+  }
+  // Best guess at the serial number on a sticker: what comes after "serial" or "S/N", or the longest thing with numbers in it.
+  function findSerial(ocrText) {
+    const text = String(ocrText || "").toUpperCase(), ok = s => /\d/.test(s) && s.length >= 5 && s.length <= 25;
+    const said = [...text.matchAll(/(?:SERIAL(?:\s*(?:NUMBER|NO|NUM))?|S\s*\/?\s*N)\b[^A-Z0-9]*([A-Z0-9][A-Z0-9-]{3,24})/g)].map(m => m[1].replace(/-/g, "")).filter(ok)[0];
+    return said || (text.match(/[A-Z0-9][A-Z0-9-]{4,24}/g) || []).map(s => s.replace(/-/g, "")).filter(ok).sort((a, b) => b.length - a.length)[0] || "";
+  }
+
   // ---------- what a job needs (12/25, Tom: the VIN and the receipt aren't a bonus) ----------
   // Every open job, and everything finished from here on. Jobs finished before keep the rules they were finished under.
   const strict = job => !!job && (!job.closedAt || job.ver >= 6);
   function needs(job, kind) {
+    // equipment: before and after, the number unless there isn't one, the hours if it has a meter. No receipt.
+    if (job && job.gear) return kind === "vin" ? !job.noVin : kind === "odo_start" ? !job.noMeter : kind === "before" || kind === "after";
     if (kind === "vin") return strict(job) || !!(job && job.ver >= 4 && job.vin);
     if (kind === "receipt") return strict(job) && !job.noParts;
     return ["odo_start", "before", "after", "odo_end"].includes(kind);
@@ -121,13 +138,15 @@
   function grade(job, has, missing) {
     if (!job.closedAt) return { grade: "open", why: [] };
     if (missing.length) return { grade: "incomplete", why: missing.map(name => `Missing: ${name.toLowerCase()}`) };
-    const checks = [["Starting miles", job.startCheck], ["Ending miles", job.endCheck], ["VIN", job.vin ? job.vinCheck : "none"]];
+    const checks = job.gear ? [...(job.noMeter ? [] : [["Hours", job.startCheck]]), ...(job.noVin ? [] : [["Serial number", job.vin ? job.vinCheck : "none"]])]
+      : [["Starting miles", job.startCheck], ["Ending miles", job.endCheck], ["VIN", job.vin ? job.vinCheck : "none"]];
     const bad = checks.filter(([, v]) => v !== "verified" && v !== "unread");
-    if (bad.length) return { grade: "notverified", why: bad.map(([name, v]) => v === "none" ? "No VIN on this vehicle to match" : v ? `${name} didn't match the photo` : `${name} never got checked`) };
+    if (bad.length) return { grade: "notverified", why: bad.map(([name, v]) => v === "none" ? (job.gear ? "No serial number to match" : "No VIN on this vehicle to match") : v ? `${name} didn't match the photo` : `${name} never got checked`) };
     const wait = checks.filter(([, v]) => v === "unread");
     if (wait.length) return { grade: "waiting", why: ["The photos get checked when there's a signal"] };
+    if (job.gear) return job.noVin ? { grade: "photo", why: ["Gold also needs a number to match"] } : { grade: "gold", why: [] };
     const more = [];
-    if (!has("during") && !has("video")) more.push("photos or video of you doing the work");
+    if (!has("during") && !has("video") && !(has("oldpart") && has("newpart"))) more.push("photos or video of you doing the work");
     if (!has("receipt") && !job.noParts) more.push("a receipt");
     return more.length ? { grade: "solid", why: [`Gold also needs ${more.join(" and ")}`] } : { grade: "gold", why: [] };
   }
@@ -161,7 +180,15 @@
     "Protective gear: safety glasses, gloves, and welding gear if you weld.",
   ];
 
-  const api = { AMAZON_TAG, SAFETY, needs, missingKinds, sameCar, grade, bigJump, odometerCheck, milesMatcher, lastKnownMiles, keyOf, vinCheckDigitOk, findVins, vinCheck, amazonLink, toolsUsedBefore };
+  const GEAR_SAFETY = [
+    "Engine off and cool? Hot oil, gas and mufflers burn.",
+    "Spark plug wire or battery cable off, so it can't start on you.",
+    "Parked flat and blocked, so it can't roll or drop.",
+    "Buckets, decks and blades down or held up with real supports.",
+    "Protective gear: safety glasses and heavy gloves.",
+  ];
+
+  const api = { AMAZON_TAG, SAFETY, GEAR_SAFETY, serialCheck, findSerial, needs, missingKinds, sameCar, grade, bigJump, odometerCheck, milesMatcher, lastKnownMiles, keyOf, vinCheckDigitOk, findVins, vinCheck, amazonLink, toolsUsedBefore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.TWChecks = api;
 })(typeof self !== "undefined" ? self : this);

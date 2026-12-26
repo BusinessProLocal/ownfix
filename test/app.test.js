@@ -118,3 +118,10 @@ test("every box on an open job can be tapped, and a finished job stays locked (T
   assert.match(app, /async tap\(id, kind\) \{\s*const j = await DB\.get\("jobs", id\);\s*if \(!j \|\| j\.closedAt\) return;/);
   assert.doesNotMatch(app, /Finish without one/);
 });
+test("nothing closes the door on VIN reports or Auto Advocate, and the VIN lookup is spelled out (Tom 12/26)", () => {
+  const privacy = read("privacy.html"), app = read("app.js");
+  assert.doesNotMatch(privacy + app, /don't sell|never sell|don't show you ads|No ads/i);
+  assert.match(app, /A scanned VIN goes to the U\.S\. government/);
+  assert.match(app, /text: "Skip for now"/);
+  assert.ok(J.search("blade", true).length && !J.search("blade").some(x => /sharpened/.test(x.title)));
+});

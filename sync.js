@@ -131,7 +131,8 @@
     async function vehiclePass({ n, pic: PIC, field, path }, online, still) {
       const v = vehicle.get(n), pic = await DB.get("photos", PIC), known = state()[field] || "";
       const hash = pic ? await sha256(pic.blob) : "";
-      const say = x => x ? `${x.name}|${x.vin || ""}|${x.hash || ""}` : "";
+      const kind = x => ["gear", "noVin", "noMeter"].filter(k => x[k]); // 12/26: equipment
+      const say = x => x ? `${x.name}|${x.vin || ""}|${x.hash || ""}${kind(x).map(k => "|" + k).join("")}` : "";
       const mine = v ? say({ ...v, hash }) : "", theirs = say(online);
       if (mine === theirs) { if (known !== mine) update(x => { x[field] = mine; }); return; }
       if (!v && online && known === theirs && n) { await call(path, { method: "POST", body: { name: "" } }); return update(x => { x[field] = ""; }); } // taken off on this phone
@@ -146,7 +147,7 @@
         const blob = online.pic ? await bringPhoto({ id: online.pic, hash: online.hash }) : null;
         still(); quiet++;
         try { if (blob) await DB.put("photos", { id: PIC, jobId: PIC, kind: "vehicle", takenAt: Date.now(), blob }); else if (pic) await DB.del("photos", PIC); } finally { quiet--; }
-        vehicle.set({ name: online.name, vin: online.vin }, n);
+        vehicle.set({ name: online.name, vin: online.vin, ...Object.fromEntries(kind(online).map(k => [k, true])) }, n);
         S.brought++;
         return update(x => { x[field] = theirs; });
       }
