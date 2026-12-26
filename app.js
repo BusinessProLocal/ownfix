@@ -314,8 +314,9 @@ const Cam = {
     return photo;
   },
   // 12/24 (Tom): look the picture over before it counts. Nothing is saved until "Use this photo"; the camera stays on (same zoom) for another try.
-  review(photo) {
+  review(photo, ask = "Can you read it clearly?") {
     return new Promise(res => {
+      $("shot").querySelector("p").textContent = ask;
       const u = URL.createObjectURL(photo.blob), shown = Date.now();
       $("shotImg").src = u; $("shot").style.display = "flex";
       const pick = use => () => {
@@ -413,14 +414,14 @@ const Cam = {
   },
 
   // One raw frame, not saved anywhere (used to scan the VIN when adding the vehicle).
-  grab(label) {
+  grab(label, hint = "Pinch to zoom until it fills the screen, then tap") {
     return new Promise(async res => {
       try { await this.start(); }
       catch (e) {
         await pop({ title: "Camera blocked", text: "OwnFix needs the camera. Tap the lock icon by the web address, turn Camera on, then try again." });
         return res(null);
       }
-      $("camLbl").textContent = label; $("camCount").textContent = "Pinch to zoom until it fills the screen, then tap";
+      $("camLbl").textContent = label; $("camCount").textContent = hint;
       $("camDone").style.opacity = ".4";
       $("cam").style.display = "flex";
       const close = (b) => {
@@ -745,7 +746,10 @@ const App = {
   async home() {
     this.go("home");
     const v = vehicle();
-    const jobs = (await DB.all("jobs")).sort((a, b) => b.startedAt - a.startedAt);
+    const every = (await DB.all("jobs")).sort((a, b) => b.startedAt - a.startedAt);
+    // 12/26 (Tom): pick the house and it's only the house. Jobs on something that was taken off are one tap away.
+    const old = every.filter(j => !cars().some(c => c && C.sameCar(j, c)));
+    const jobs = !v || this.oldJobs ? old : every.filter(j => C.sameCar(j, v)), going = v && !this.oldJobs && jobs.find(j => !j.closedAt);
     if (!v && !jobs.length && !installed() && !Sync.on() && !localStorage.getItem("tw_hello")) return this.hello();
     let h = "";
     if (deferredInstall) h += `<button class="btn ghost" onclick="App.install()">Install OwnFix on this phone</button>`;
@@ -754,11 +758,11 @@ const App = {
     if (v) {
       const pic = await DB.get("photos", carPhotoId()), at = C.lastKnownMiles(jobs, v);
       h += `<div class="card car"><button class="carpic" onclick="App.carPhoto()" aria-label="${pic ? "Change the photo of your vehicle" : "Add a photo of your vehicle"}">${pic ? `<img src="${this.url(pic.blob)}" alt="">`
-          : `<svg width="38" height="31" viewBox="0 0 34 28" fill="none" stroke="#fff" stroke-width="2.2" aria-hidden="true"><path d="M3 7h7l3-4h8l3 4h7v18H3z"/><circle cx="17" cy="15.5" r="5.5"/></svg>Add a photo of ${v.any ? "it" : `your ${v.gear ? "machine" : "vehicle"}`}`}</button>
+          : `<svg width="38" height="31" viewBox="0 0 34 28" fill="none" stroke="#fff" stroke-width="2.2" aria-hidden="true"><path d="M3 7h7l3-4h8l3 4h7v18H3z"/><circle cx="17" cy="15.5" r="5.5"/></svg>Add a photo${v.any ? (/\b(house|home)\b/i.test(v.name) ? " of your house" : "") : ` of your ${v.gear ? "machine" : "vehicle"}`}`}</button>
         <div class="carname">${esc(v.name)}</div>
         <div class="carsub">${at != null ? (v.gear ? hours(at) : miles(at).replace(" mi", " miles")) + " &middot;" : ""}<button class="link" onclick="App.editVehicle()">Change</button></div></div>
         ${both ? "" : `<button class="link addcar" onclick="App.editVehicle(true)">+ Add something else you fix</button>`}
-        <button class="btn gold go" onclick="App.newJob()">Start a new job</button>`;
+        ${going ? `<button class="btn gold go" onclick="App.job('${going.id}')">Keep going<small>${esc(going.title)}</small></button><button class="btn ghost" onclick="App.newJob()">Start a different job</button>` : `<button class="btn gold go" onclick="App.newJob()">Start a new job</button>`}`;
     } else h += `<div class="card"><h2>What do you fix?</h2><p class="note">Your car, truck, motorcycle, mower, tractor, equipment, even your house. Add it first.</p><button class="btn gold" onclick="App.editVehicle()">Add it</button></div>`;
     if (jobs.length) {
       const rows = [];
@@ -777,16 +781,18 @@ const App = {
       };
       h += `<div class="gauges">${gauge(done, done === 1 ? "Job done" : "Jobs done")}${gauge(shots, shots === 1 ? "Photo" : "Photos")}${gauge(gold, gold === 1 ? "Gold record" : "Gold records")}</div>`;
       const show = this.allJobs ? rows : rows.slice(0, 5);
-      h += `<h2 class="head">Recent jobs</h2>` + show.map(({ j, s, span, thumb }) => `<button class="jobrow" onclick="App.job('${j.id}')">
+      h += `<h2 class="head">${this.oldJobs ? "Jobs on things you took off" : "Recent jobs"}</h2>` + show.map(({ j, s, span, thumb }) => `<button class="jobrow" onclick="App.job('${j.id}')">
         <div class="thumb">${thumb ? `<img src="${this.url(thumb.blob)}" alt="">` : "No photo"}</div>
-        <div><b>${esc(j.title)}</b><small>${j.closedAt ? `${fmtDate(j.closedAt)}${span ? " &middot; " + span : ""}` : `Started ${fmtDate(j.startedAt)}`}</small>${both || v && !C.sameCar(j, v) ? `<small>${esc(j.vehicle)}</small>` : ""}${s.pill}</div></button>`).join("");
+        <div><b>${esc(j.title)}</b><small>${j.closedAt ? `${fmtDate(j.closedAt)}${span ? " &middot; " + span : ""}` : `Started ${fmtDate(j.startedAt)}`}</small>${this.oldJobs || !v ? `<small>${esc(j.vehicle)}</small>` : ""}${s.pill}</div></button>`).join("");
       if (rows.length > show.length) h += `<button class="btn ghost" onclick="App.allJobs=true;App.home()">See all ${rows.length} jobs</button>`;
       if (v && jobs.some(j => j.closedAt && C.sameCar(j, v))) h += `<button class="btn ghost" onclick="App.record()">OwnFix Report (for selling)</button>`;
     } else {
       h += `<h2 class="head">How it works</h2>` + [["Take a before photo", "It's stamped with the date and time."], ["Do the work", "Add your parts, tools and receipts."], ["Take an after photo", "Finish the job and your record is locked."]]
         .map(([t, s], i) => `<div class="step"><i>${i + 1}</i><div><b>${t}</b><small>${s}</small></div></div>`).join("");
     }
-    h += `<div id="online">${await this.onlineCard(jobs)}</div>`;
+    if (v && this.oldJobs) h += `<button class="btn ghost" onclick="App.oldJobs=false;App.home()">Back to ${esc(v.name)}</button>`;
+    else if (v && old.length) h += `<button class="link" onclick="App.oldJobs=true;App.allJobs=false;App.home()">See ${old.length} job${old.length > 1 ? "s" : ""} on something you took off</button>`;
+    h += `<div id="online">${await this.onlineCard(every)}</div>`;
     if (!Sync.on()) h += `<button class="link" onclick="App.newPhone()">Got a new phone? Bring your records over.</button>`;
     h += FOOT;
     $("main").innerHTML = h;
@@ -991,29 +997,28 @@ const App = {
     this.home();
   },
 
-  // The picture of your vehicle on the front screen. It can come from the gallery because it isn't proof of anything.
-  carPhoto() {
-    const id = carPhotoId();
-    const pick = document.createElement("input");
-    pick.type = "file"; pick.accept = "image/*";
-    pick.onchange = async () => {
-      if (!pick.files[0]) return;
+  // The picture on the front screen. 12/26 (Tom): it opens the camera, never the gallery.
+  async carPhoto() {
+    const id = carPhotoId(), v = vehicle();
+    while (true) {
+      const shot = await Cam.grab(v ? v.name : "Photo", "Pinch to zoom, tap to take it");
+      if (!shot) return;
+      if (!(await Cam.review({ blob: shot }, "Like how it looks?"))) continue;
       try {
-        const img = await createImageBitmap(pick.files[0]), c = document.createElement("canvas");
+        const img = await createImageBitmap(shot), c = document.createElement("canvas");
         const k = Math.min(1, 1200 / Math.max(img.width, img.height));
         c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
         c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
         const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.85));
         await DB.put("photos", { id, jobId: id, kind: "vehicle", takenAt: Date.now(), blob });
-      } catch (e) { await pop({ title: "Couldn't use that picture", text: "Try a different photo." }); }
-      this.home();
-    };
-    pick.click();
+      } catch (e) { await pop({ title: "Couldn't save that picture", text: "Try it again." }); continue; }
+      return this.home();
+    }
   },
 
   async install() { if (!deferredInstall) return; deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; this.home(); },
 
-  pickCar(n) { localStorage.setItem("tw_car", String(n)); this.home(); },
+  pickCar(n) { this.oldJobs = this.allJobs = false; localStorage.setItem("tw_car", String(n)); this.home(); },
   async editVehicle(second) {
     const n = second ? (cars()[0] ? 1 : 0) : carOn(), v = (!second && cars()[n]) || {}, other = cars()[1 - n];
     if (!v.name) { // 12/26 (Tom): not just cars and trucks
@@ -1111,23 +1116,31 @@ const App = {
     scrollTo(0, 0);
   },
 
+  // 12/26 (Tom): once he's on a job, the job is the only thing on the screen
+  atWork(v, title) {
+    this.go("work");
+    $("main").innerHTML = `<div class="card work"><p class="note">You're working on</p><h2>${esc(title || v.name)}</h2>${title ? `<p class="note">${esc(v.name)}</p>` : ""}</div>`;
+    scrollTo(0, 0);
+  },
   async startJob(picked, fromList) {
     const v = vehicle();
+    this.atWork(v, picked);
     const t = await pop({ title: "New job", text: fromList ? "Add anything else, like front or rear, or just tap Next." : "What are you doing?", input: { placeholder: v.any ? "New furnace filter" : v.gear ? "Blades sharpened" : "Transmission fluid change, front and rear", value: picked || "" },
       buttons: [{ text: "Next", cls: "gold", value: true }, { text: "Cancel", cls: "ghost", value: false }] });
-    if (!t.value || !t.input) return;
+    if (!t.value || !t.input) return this.newJob();
+    this.atWork(v, t.input);
     // 12/16 (Tom): watch the how-to videos BEFORE the wrench comes out, then start the job.
     while (true) {
       const w = await pop({ title: t.input, text: `${esc(v.name)}<br><br>Watch how others did this job first, then start yours.`,
         buttons: [{ text: "\u25B6 Watch how-to videos", cls: "yt", value: "yt" }, { text: "Start job", cls: "gold", value: "go" }, { text: "Cancel", cls: "ghost", value: false }] });
-      if (!w.value) return;
+      if (!w.value) return this.newJob();
       if (w.value === "go") break;
       window.open(howToUrl({ vehicle: v.name, title: t.input }), "_blank", "noopener");
     }
     if (v.gear) return this.startGear(v, t.input);
     const go = await pop({ title: "Step 1: Odometer", text: "First, take a photo of the odometer. The app reads the miles off the photo.<br><br>The camera opens right in the app. Phone gallery photos can't be used.",
       buttons: [{ text: "Open camera", cls: "gold", value: true }, { text: "Cancel", cls: "ghost", value: false }] });
-    if (!go.value) return;
+    if (!go.value) return this.home();
     const job = { id: uid(), ver: 6, title: t.input, vehicle: v.name, vin: v.vin || "", startedAt: Date.now(), closedAt: null, startMiles: null, endMiles: null, notes: "", tools: [] };
     await DB.put("jobs", job);
     const n1 = await Cam.shoot(job, "odo_start", { min: 1, max: 1 });
@@ -1147,7 +1160,7 @@ const App = {
     if (!v.noMeter) {
       const go = await pop({ title: "Hour meter", text: "Take a photo of the hour meter. The app reads the hours off the photo.<br><br>The camera opens right in the app. Phone gallery photos can't be used.",
         buttons: [{ text: "Open camera", cls: "gold", value: true }, { text: "Cancel", cls: "ghost", value: false }] });
-      if (!go.value) return;
+      if (!go.value) return this.home();
     }
     await DB.put("jobs", job);
     if (!v.noMeter) {

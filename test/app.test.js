@@ -135,3 +135,10 @@ test("a house gets a house number photo, never the GPS (Tom 12/26)", () => {
   assert.match(app, /kind === "vin" && "House number"/);
   assert.match(app, /if \(j\.any\) await retake\(j, "vin"\); else await takeVin\(j\);/);
 });
+test("the front picture comes from the camera, the front page is only the picked thing, and a job fills the screen (Tom 12/26)", () => {
+  const app = read("app.js"), at = app.indexOf("async carPhoto()"), photo = app.slice(at, app.indexOf("async install()", at));
+  assert.ok(at > 0); assert.match(photo, /Cam\.grab\(/); assert.doesNotMatch(photo, /type = "file"/);
+  assert.match(app, /every\.filter\(j => C\.sameCar\(j, v\)\)/);
+  assert.match(app, /See \$\{old\.length\} job/, "jobs on something taken off can still be found");
+  assert.match(app, /const v = vehicle\(\);\s*this\.atWork\(v, picked\);/);
+});
