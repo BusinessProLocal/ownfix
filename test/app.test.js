@@ -56,10 +56,12 @@ test("the offline copy holds every file the page loads, and every one is there",
 test("with no signal, only the page itself falls back to the app page (never a script or a photo reader file)", () => {
   assert.match(read("sw.js"), /mode === "navigate" \? caches\.match\("index\.html"\) : Response\.error\(\)/);
 });
-test("the location is never on a photo, a video, a screen or a shared record (12/24, Tom)", () => {
+test("the location is only stamped on a house that turned it on, and never kept anywhere else (Tom 12/24, 12/26)", () => {
   const app = read("app.js");
-  assert.doesNotMatch(app, /GPS/);
-  assert.doesNotMatch(app, /\.lat|\.lng|geo: /);
+  assert.match(app, /if \(!job\.any \|\| !job\.spot \|\| !navigator\.geolocation\) return;/);
+  assert.equal((app.match(/watchPosition/g) || []).length, 1);
+  assert.match(app, /No, leave it off", cls: "gold"/);
+  assert.doesNotMatch(app, /\blat:|\blng:|geo: /);
   assert.equal((app.match(/clean: true, hash/g) || []).length, 2, "every new photo and video is marked clean");
   assert.match(app, /p\.clean \? img\.height/);
 });
@@ -95,10 +97,10 @@ test("a photo can always be taken again until the job is finished (Tom 12/24, st
   assert.match(app, /"Save miles"[^\n]*"Retake the photo"/);
   assert.match(app, /!job\.closedAt \? `<button[^`]*App\.redo/, "finished jobs stay locked");
 });
-test("no location, ever, and the pages Google Play needs are there (12/24)", () => {
-  assert.doesNotMatch(read("app.js"), /geolocation|getCurrentPosition/);
+test("the pages Google Play needs are there, and privacy tells about the GPS stamp (12/24, 12/26)", () => {
   const privacy = read("privacy.html"), del = read("delete.html"), app = read("app.js");
   for (const who of ["Cloudflare", "Render", "Resend", "GitHub", "jsDelivr", "NHTSA", "ownfixapp@gmail.com"]) assert.ok(privacy.includes(who), who);
+  assert.match(privacy, /GPS spot where each photo was taken/);
   assert.match(del, /\/delete-account/);
   assert.match(app, /href="privacy\.html"[\s\S]*href="delete\.html"/);
 });
@@ -130,7 +132,7 @@ test("anything you drive on the road goes by its VIN; trailers and things you ha
   assert.match(app, /"Car, truck, motorcycle or motorhome"/);
   assert.doesNotMatch(app, /\bRVs?\b|trailer/i);
 });
-test("a house gets a house number photo, never the GPS (Tom 12/26)", () => {
+test("a house gets a house number photo (Tom 12/26)", () => {
   const app = read("app.js");
   assert.match(app, /kind === "vin" && "House number"/);
   assert.match(app, /if \(j\.any\) await retake\(j, "vin"\); else await takeVin\(j\);/);
@@ -155,6 +157,10 @@ test("every job is one tap from the front page, and the top of a job has check b
 });
 test("every photo box has a big check box, and receipts are just Receipts (Tom 12/26)", () => {
   const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8");
-  assert.match(app, /<i class="box \$\{done \? "done"/);
+  assert.match(app, /<i class="bigck \$\{done \? "done"/);
   assert.match(app, /receipt:\s+\{ name: "Receipts" \}/);
+});
+test("nothing restyles the pop-up box by accident (12/26: the photo check box shared its class name and squashed every pop-up)", () => {
+  const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "../index.html"), "utf8");
+  assert.doesNotMatch(css.replace(/#pop \.box/g, ""), /(^|[\s,}])\.box\s*[{.]/m);
 });

@@ -7,6 +7,7 @@
 // miles that jump too far get questioned, receipt reminder, part numbers.
 // v8 (12/24, Tom): online records. Sign in with your email and every job saves to your own private account (sync.js).
 // v7 (12/24, Tom): the location is never on a photo, a video or anything shared (most jobs are in somebody's driveway).
+// 12/26 (Tom): unless they turn it on for a house. Then the address, and the GPS if they want it, is stamped on that house's photos. Off until they pick it.
 // v6 (12/24, Tom): red, white and blue skin, logo, vehicle photo, gauges, recent jobs with their photos.
 // v5 (12/24, Tom): pick the job from a list, work time read off the photo stamps, backup and restore.
 // v4 (12/17, Tom): VIN plate photo locks each job to the car, the app reads the odometer and VIN photos,
@@ -309,27 +310,42 @@ const Cam = {
   },
   stop() {
     this.watchFocus(false);
+    if (this.watchId != null) navigator.geolocation.clearWatch(this.watchId);
+    this.watchId = null; this.here = null;
     this.hw = null; this.waiting = null; $("video").style.transform = "";
     if (this.stream) this.stream.getTracks().forEach(t => t.stop());
     this.stream = null; $("video").srcObject = null;
+  },
+  // Where the work was done (12/26, Tom): only for a house, and only if they turned it on. The GPS is stamped on the picture and not kept anywhere else.
+  here: null, watchId: null,
+  findSpot(job) {
+    this.here = null;
+    if (!job.any || !job.spot || !navigator.geolocation) return;
+    this.watchId = navigator.geolocation.watchPosition(p => { this.here = p; }, () => {}, { enableHighAccuracy: true, maximumAge: 30000 });
+  },
+  placeLine(job) {
+    if (!job.any) return "";
+    const p = job.spot && this.here && Date.now() - this.here.timestamp < 120000 ? this.here.coords : null;
+    return [job.place, p ? `GPS ${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)} (within ${Math.max(1, Math.round(p.accuracy * 3.281))} ft)` : ""].filter(Boolean).join(" · ");
   },
   async snap(job, kind) {
     const v = $("video"), c = $("canvas");
     const W = Math.min(v.videoWidth || 1280, 1600);
     const H = Math.round(W * (v.videoHeight || 720) / (v.videoWidth || 1280));
-    const strip = Math.round(H * 0.11);
+    const where = this.placeLine(job), base = Math.round(H * 0.11), strip = where ? Math.round(H * 0.155) : base;
     c.width = W; c.height = H + strip;
     const g = c.getContext("2d");
     this.paint(g, W, H);
     const now = Date.now();
     g.fillStyle = "#00153c"; g.fillRect(0, H, W, strip);
-    g.fillStyle = "#c8102e"; g.fillRect(0, H, W, Math.max(2, strip * 0.04));
-    const f1 = Math.round(strip * 0.34), f2 = Math.round(strip * 0.26);
+    g.fillStyle = "#c8102e"; g.fillRect(0, H, W, Math.max(2, base * 0.04));
+    const f1 = Math.round(base * 0.34), f2 = Math.round(base * 0.26);
     g.textAlign = "center"; g.textBaseline = "middle";
     g.fillStyle = "#ffffff"; g.font = `bold ${f1}px Arial`;
-    g.fillText(`OWNFIX · ${nameOf(job, kind).toUpperCase()} · ${fmt(now)}`, W / 2, H + strip * 0.36, W * 0.96);
+    g.fillText(`OWNFIX · ${nameOf(job, kind).toUpperCase()} · ${fmt(now)}`, W / 2, H + base * 0.36, W * 0.96);
     g.fillStyle = "#d5e0f5"; g.font = `${f2}px Arial`;
-    g.fillText([job.title, job.vehicle].filter(Boolean).join(" · "), W / 2, H + strip * 0.74, W * 0.96);
+    g.fillText([job.title, job.vehicle].filter(Boolean).join(" · "), W / 2, H + base * 0.74, W * 0.96);
+    if (where) g.fillText(where, W / 2, H + base * 1.12, W * 0.96);
     const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.85));
     const hash = await sha256(blob);
     const photo = { id: uid(), jobId: job.id, kind, takenAt: now, clean: true, hash, blob, area: { w: W, h: H } };
@@ -477,6 +493,7 @@ const Cam = {
       lbl.textContent = nameOf(job, kind);
       const aim = { odo_start: "Put the miles in this box", odo_end: "Put the miles in this box", vin: "Put the VIN in this box" }[job.any ? "" : kind]; // a house: the whole front, not just the number
       $("camAim").style.display = aim ? "block" : "none"; $("camAimTxt").textContent = !aim ? "" : !job.gear ? aim : kind === "vin" ? "Put the serial number in this box" : "Put the hours in this box";
+      this.findSpot(job);
       const upd = () => {
         cnt.textContent = taken ? `${taken} taken` : "Pinch to zoom, tap to take it";
         done.style.opacity = taken >= min ? "1" : ".4";
@@ -488,10 +505,16 @@ const Cam = {
         $("shutter").onclick = $("video").onclick = $("camDone").onclick = $("camCancel").onclick = null;
         res(taken);
       };
-      let busy = false;
+      let busy = false, askedSpot = false;
       $("shutter").onclick = $("video").onclick = async () => { // the button, or anywhere on the picture
         if (busy) return; busy = true;
         try {
+          if (job.any && job.spot && !this.here && !askedSpot) { // give the GPS a few seconds, once
+            askedSpot = true; cnt.textContent = "Finding the GPS…";
+            for (let i = 0; i < 16 && !this.here; i++) await new Promise(r => setTimeout(r, 500));
+            upd();
+            if (!this.here) await pop({ title: "No GPS yet", text: "Your photos still count. They'll have the date and time, just not the GPS. If you want it on there, turn on Location for OwnFix in your phone's settings." });
+          }
           const photo = await this.snap(job, kind);
           if (!(await this.review(photo))) return;
           await DB.put("photos", photo); taken++; upd(); if (taken >= max) close();
@@ -509,7 +532,7 @@ Cam.gestures();
 // ---------------- online records ----------------
 const API = "https://business-pro-local.onrender.com/api/truewrench";
 const Sync = window.TWSync.create({ api: API, DB, sha256,
-  vehicle: { get: n => cars()[n], set: (v, n) => setCar(n, v) },
+  vehicle: { get: n => cars()[n], set: (v, n) => { const was = cars()[n]; setCar(n, v && was && was.any && v.any && was.name === v.name ? { ...(was.place ? { place: was.place } : {}), ...(was.spot ? { spot: true } : {}), ...v } : v); } },
   onChange: () => App.onlineChanged() });
 
 // ---------------- helpers ----------------
@@ -1038,7 +1061,7 @@ const App = {
       }
       if (!cars().some(Boolean)) for (const [n, c] of [data.vehicle, data.vehicle2].entries()) {
         if (!c || !c.name) continue;
-        setCar(n, { name: String(c.name), vin: String(c.vin || ""), ...Object.fromEntries(["gear", "any", "noVin", "noMeter"].filter(k => c[k]).map(k => [k, true])) });
+        setCar(n, { name: String(c.name), vin: String(c.vin || ""), ...Object.fromEntries(["gear", "any", "noVin", "noMeter"].filter(k => c[k]).map(k => [k, true])), ...(c.any && c.place ? { place: String(c.place).slice(0, 80) } : {}), ...(c.any && c.spot ? { spot: true } : {}) });
         const pic = data.items.find(item => item.id === CAR_PHOTOS[n]);
         if (pic) { const p = data.photo(pic); await DB.put("photos", { ...p, blob: new Blob([await p.blob.arrayBuffer()], { type: p.blob.type }) }); }
       }
@@ -1125,10 +1148,23 @@ const App = {
     if (!a.value || !a.input) return;
     const h = v.any ? { value: "no" } : await pop({ title: "Does it have an hour meter?", text: "It shows how many hours the engine has run. Most riding mowers and tractors have one.",
       buttons: [{ text: "Yes", cls: "gold", value: "yes" }, { text: "No", cls: "ghost", value: "no" }] });
-    const next = { name: a.input, vin: v.vin || "", gear: true, ...(v.any ? { any: true } : {}), ...(v.noVin || v.any ? { noVin: true } : {}), ...(h.value === "no" ? { noMeter: true } : {}) };
+    const spot = v.any ? await this.askPlace(v) : {};
+    if (!spot) return;
+    const next = { name: a.input, vin: v.vin || "", gear: true, ...spot, ...(v.any ? { any: true } : {}), ...(v.noVin || v.any ? { noVin: true } : {}), ...(h.value === "no" ? { noMeter: true } : {}) };
     if (other && C.keyOf(other) === C.keyOf(next)) { await pop({ title: "You already have that one", text: `${esc(other.name)} is already on this phone.` }); return; }
     setCar(n, next); Sync.touched();
     this.pickCar(n);
+  },
+  // 12/26 (Tom): for somebody who wants to show which house it was. Leaving it off is the first choice.
+  async askPlace(v) {
+    const r = await pop({ title: "Stamp where it is on your photos?", text: `Optional. The date and time are always stamped. You can add the address too, and the GPS spot where each photo was taken.<br><br>Anybody you share the photos with will see it.${v.place || v.spot ? `<br><br>Right now: <b>${esc([v.place, v.spot ? "GPS on" : ""].filter(Boolean).join(", "))}</b>` : ""}`,
+      buttons: [{ text: "No, leave it off", cls: "gold", value: "off" }, { text: "Just the address", cls: "ghost", value: "address" }, { text: "Address and GPS", cls: "ghost", value: "both" }] });
+    if (!r.value) return null;
+    if (r.value === "off") return {};
+    const a = await pop({ title: "Address", text: "Type it the way you want it on your photos.", input: { placeholder: "12 Main Street, Sanford, Maine", value: v.place || "" }, buttons: [{ text: "Save", cls: "gold", value: true }, { text: "Cancel", cls: "ghost", value: false }] });
+    if (!a.value) return null;
+    const place = (a.input || "").trim().slice(0, 80);
+    return { ...(place ? { place } : {}), ...(r.value === "both" ? { spot: true } : {}) };
   },
   // Sold it, or typed it in wrong. Its jobs always stay.
   async dropCar(n) {
@@ -1212,7 +1248,7 @@ const App = {
   },
   // 12/26 (Tom): hours if it has a meter, the serial number unless there isn't one, then the before photos. No receipt.
   async startGear(v, title) {
-    const job = { id: uid(), ver: 6, title, vehicle: v.name, vin: v.vin || "", gear: true, ...(v.any ? { any: true } : {}), ...(v.noMeter ? { noMeter: true } : {}), ...(v.noVin ? { noVin: true } : {}), startedAt: Date.now(), closedAt: null, startMiles: null, endMiles: null, notes: "", tools: [] };
+    const job = { id: uid(), ver: 6, title, vehicle: v.name, vin: v.vin || "", gear: true, ...(v.any ? { any: true, ...(v.place ? { place: v.place } : {}), ...(v.spot ? { spot: true } : {}) } : {}), ...(v.noMeter ? { noMeter: true } : {}), ...(v.noVin ? { noVin: true } : {}), startedAt: Date.now(), closedAt: null, startMiles: null, endMiles: null, notes: "", tools: [] };
     if (!v.noMeter) {
       const go = await pop({ title: "Hour meter", text: "Take a photo of the hour meter. The app reads the hours off the photo.<br><br>The camera opens right in the app. Phone gallery photos can't be used.",
         buttons: [{ text: "Open camera", cls: "gold", value: true }, { text: "Cancel", cls: "ghost", value: false }] });
@@ -1292,7 +1328,7 @@ const App = {
       const redo = { odo_start: j.startCheck, odo_end: j.endCheck, vin: j.vinCheck }[k] === "notverified", done = !redo && (noParts || (needed(j, k) ? !s.missing.includes(k) : list.length > 0));
       // 12/25 (Tom): the whole box is a button until the job is finished
       const one = k === "vin" || k.startsWith("odo"), add = open ? `<button class="addt">${k === "vin" && list.length && !j.vin && !j.any ? (j.gear ? "Enter<br>the number" : "Enter<br>the VIN") : one && list.length ? "Retake" : k === "video" ? "+<br>Record" : "+<br>Photo"}</button>` : "";
-      h += `<div class="card sec${open ? " tap" : ""}"${open ? ` onclick="App.tapBox(event,'${id}','${k}')"` : ""}><h3 class="boxed"><i class="box ${done ? "done" : redo || needed(j, k) ? "todo" : ""}" role="img" aria-label="${done ? "Done" : "Not done"}">${done ? "&#10003;" : ""}</i><b>${nameOf(j, k)}</b>${tag}</h3>`;
+      h += `<div class="card sec${open ? " tap" : ""}"${open ? ` onclick="App.tapBox(event,'${id}','${k}')"` : ""}><h3 class="boxed"><i class="bigck ${done ? "done" : redo || needed(j, k) ? "todo" : ""}" role="img" aria-label="${done ? "Done" : "Not done"}">${done ? "&#10003;" : ""}</i><b>${nameOf(j, k)}</b>${tag}</h3>`;
       h += list.length ? `<div class="grid">${list.map(p => away.includes(p)
           ? `<div class="vtile" style="cursor:default"><small style="padding:4px">${fmt(p.takenAt)}<br>On the phone that took it</small></div>` : p.kind === "video"
           ? `<div class="vtile" onclick="App.view('${p.id}')"><span>&#9654;</span><small>${mmss(p.secs || 0)}</small></div>`
