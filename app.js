@@ -1231,7 +1231,7 @@ const App = {
       const away = (j.away || []).filter(p => p.kind === k);
       const list = photos.concat(away).filter(p => p.kind === k);
       const noParts = k === "receipt" && j.noParts && !list.length;
-      const tag = noParts ? `<span class="have">✓ no parts bought</span>` : needed(j, k) ? (s.missing.includes(k) ? `<span class="need">needed</span>` : `<span class="have">✓ done</span>`) : `<span class="have">${list.length ? "✓ bonus" : "bonus"}</span>`;
+      const tag = noParts ? `<span class="have">✓ No parts bought</span>` : needed(j, k) ? (s.missing.includes(k) ? `<span class="need">Needed</span>` : `<span class="have">✓ Done</span>`) : list.length ? `<span class="have">✓ Added</span>` : `<span class="opt">Optional</span>`;
       // 12/25 (Tom): the whole box is a button until the job is finished
       const one = k === "vin" || k.startsWith("odo"), add = open ? `<button class="addt">${k === "vin" && list.length && !j.vin && !j.any ? (j.gear ? "Enter<br>the number" : "Enter<br>the VIN") : one && list.length ? "Retake" : k === "video" ? "+<br>Record" : "+<br>Photo"}</button>` : "";
       h += `<div class="card sec${open ? " tap" : ""}"${open ? ` onclick="App.tapBox(event,'${id}','${k}')"` : ""}><h3>${nameOf(j, k)} ${tag}</h3>`;
@@ -1239,11 +1239,11 @@ const App = {
           ? `<div class="vtile" style="cursor:default"><small style="padding:4px">${fmt(p.takenAt)}<br>On the phone that took it</small></div>` : p.kind === "video"
           ? `<div class="vtile" onclick="App.view('${p.id}')"><span>&#9654;</span><small>${mmss(p.secs || 0)}</small></div>`
           : `<img src="${this.url(p.blob)}" onclick="App.view('${p.id}')" alt="">`).join("")}${add}</div>`
-        : `<div class="empty">${k === "video" ? `Optional. Record the job in the app: stamped, fingerprinted and locked to this job.${j.gear ? "" : " A Gold record needs photos or video of the work."}`
-          : k === "during" ? (j.gear ? "Optional. You doing the work." : "Optional. A Gold record needs photos or video of the work.")
-          : k === "oldpart" ? "Optional. Show why it had to go, and that it came off." : k === "newpart" ? "Optional. Get the part number in the picture before it goes on."
-          : k === "receipt" ? (noParts ? "Nothing was bought for this job." : j.gear ? "Optional. Good to have on a big job." : "Your warranty company may ask for it.")
-          : !open ? "None." : k === "vin" ? (j.any ? "Optional. The front of the house with the number showing, so a buyer knows it's the right one." : j.gear ? "The number sticker. It's usually under the seat or on the frame." : "The sticker on the driver's door, or the plate on the dash. On a motorcycle, the frame by the handlebars. It locks this job to your vehicle.")
+        : `<div class="empty">${k === "video" ? `Record the job in the app: stamped, fingerprinted and locked to this job.${j.gear ? "" : " A Gold record needs photos or video of the work."}`
+          : k === "during" ? (j.gear ? "You doing the work." : "A Gold record needs photos or video of the work.")
+          : k === "oldpart" ? "Show why it had to go, and that it came off." : k === "newpart" ? "Get the part number in the picture before it goes on."
+          : k === "receipt" ? (noParts ? "Nothing was bought for this job." : j.gear ? "Good to have on a big job." : "Your warranty company may ask for it.")
+          : !open ? "None." : k === "vin" ? (j.any ? "The front of the house with the number showing, so a buyer knows it's the right one." : j.gear ? "The number sticker. It's usually under the seat or on the frame." : "The sticker on the driver's door, or the plate on the dash. On a motorcycle, the frame by the handlebars. It locks this job to your vehicle.")
           : k === "after" ? "The finished work. Take these any time before you finish the job." : k === "odo_end" ? "The miles when you're done. Take it any time before you finish the job." : "None yet."}</div>${add ? `<div class="grid">${add}</div>` : ""}`;
       if (k === "vin" && j.gear && open && !j.vin && !j.any) h += `<button class="btn ghost" onclick="App.noNum('${id}')">No number on it</button>`;
       if (k === "receipt" && open && !list.length && !j.gear) h += `<button class="btn ghost" onclick="App.noParts('${id}')">${noParts ? "I did buy parts" : "No parts bought"}</button>`;
@@ -1252,12 +1252,6 @@ const App = {
       h += `</div>`;
     }
     // 12/26 (Tom): the photos that need taking come first, everything extra goes under them
-    if (open) h += `<div class="row2">
-        <button class="btn ghost" onclick="App.add('${id}','receipt')">+ Receipt</button>
-        <button class="btn ghost" onclick="App.add('${id}','during')">+ During photo</button>
-      </div>
-      <button class="btn ghost" onclick="App.addVideo('${id}')">&#9679; Record job video</button>
-      <button class="btn ghost" onclick="App.add('${id}','before')">+ More before photos</button>`;
     h += `<a class="btn yt" href="${howToUrl(j)}" target="_blank" rel="noopener">&#9654; Watch how-to videos</a>
     <div class="note" style="margin:-4px 0 12px">YouTube videos for ${esc(j.vehicle)}: ${esc(j.title)}</div>`;
     const tools = j.tools || [];
