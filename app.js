@@ -229,12 +229,20 @@ const Cam = {
     this.lens();
   },
   // ---- zoom (12/24, Tom): two fingers, or the - and + under the button. Uses the phone's own zoom as far as it goes, then enlarges the picture.
+  // Light (12/26, Tom): for a sticker under a seat or down in a mower deck. Only shows on phones that allow it.
+  torch: false,
+  light(on) {
+    this.torch = on; $("camLight").setAttribute("aria-pressed", on); $("camLight").textContent = on ? "Light on" : "Light";
+    const t = this.stream && this.stream.getVideoTracks()[0];
+    if (t) t.applyConstraints({ advanced: [{ ...(this.hw ? { zoom: this.hw.base * Math.min(this.zoom, this.hw.max) } : {}), torch: on }] }).catch(() => { $("camLight").style.display = "none"; });
+  },
   zoom: 1, max: 5, close: 1, hw: null, pinchedAt: 0, waiting: null, moving: false,
   lens() {
-    this.hw = null;
+    this.hw = null; this.torch = false; $("camLight").style.display = "none"; $("camLight").textContent = "Light"; $("camLight").setAttribute("aria-pressed", false);
     try {
       const t = this.stream.getVideoTracks()[0], caps = t.getCapabilities ? t.getCapabilities() : {}, q = caps.zoom;
       if (q && q.max > q.min) { const base = q.min <= 1 ? Math.min(1, q.max) : q.min; if (q.max / base > 1.05) this.hw = { track: t, base, max: q.max / base }; }
+      if (caps.torch) $("camLight").style.display = "block";
       if ((caps.focusMode || []).includes("continuous")) t.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
     } catch (e) { this.hw = null; }
     this.max = this.hw ? Math.min(10, Math.max(5, this.hw.max)) : 5;
@@ -255,7 +263,7 @@ const Cam = {
     try {
       while (this.waiting != null && this.hw) {
         const hw = this.hw, z = this.waiting; this.waiting = null;
-        try { await hw.track.applyConstraints({ advanced: [{ zoom: hw.base * z }] }); }
+        try { await hw.track.applyConstraints({ advanced: [{ zoom: hw.base * z, ...(this.torch ? { torch: true } : {}) }] }); }
         catch (e) { if (this.hw === hw && this.stream) { this.hw = null; this.max = 5; this.setZoom(this.zoom); } }
       }
     } finally { this.moving = false; }
@@ -268,6 +276,7 @@ const Cam = {
     cam.addEventListener("touchmove", e => { if (e.touches.length === 2 && from) { this.setZoom(at * gap(e) / from); this.pinchedAt = Date.now(); e.preventDefault(); } }, { passive: false });
     cam.addEventListener("touchend", e => { if (from) this.pinchedAt = Date.now(); if (e.touches.length < 2) from = 0; });
     cam.addEventListener("click", e => { if (Date.now() - this.pinchedAt < 500) { e.stopPropagation(); e.preventDefault(); } }, true); // letting go of a pinch never takes a photo
+    $("camLight").onclick = () => this.light(!this.torch);
     $("zoomOut").onclick = () => this.stepZoom(false); $("zoomIn").onclick = () => this.stepZoom(true);
   },
   // What's on the screen is what goes in the photo.
@@ -517,7 +526,16 @@ async function askMiles(title, min, gear) {
   }
 }
 
-const settled = check => check === "verified" || check === "unread";
+const settled = check => check === "verified" || check === "unread" || check === "photo";
+// The part of the photo that was inside the camera's box, big enough to read in a pop-up.
+async function closeUp(photo) {
+  try {
+    const img = await createImageBitmap(photo.blob), W = photo.area ? photo.area.w : img.width, H = photo.area ? photo.area.h : img.height, c = document.createElement("canvas");
+    c.width = 900; c.height = Math.round(900 * (H * 0.36) / (W * 0.84));
+    c.getContext("2d").drawImage(img, W * 0.08, H * 0.32, W * 0.84, H * 0.36, 0, 0, c.width, c.height);
+    return `<img src="${c.toDataURL("image/jpeg", 0.9)}" alt="Your photo, up close" style="width:100%;border-radius:8px;margin-top:10px">`;
+  } catch (e) { return ""; }
+}
 async function retake(job, kind) {
   const old = (await DB.photosFor(job.id)).filter(p => p.kind === kind), n = await Cam.shoot(job, kind, { min: 1, max: 1 });
   if (n) for (const p of old) await DB.del("photos", p.id); // the old one only goes once there's a new one
@@ -580,9 +598,10 @@ async function vinWithCheck(job) {
     const r = c.result === "other"
       ? await pop({ title: "That VIN doesn't match", text: `The photo shows ${c.seen.map(esc).join(", ")}.<br>Your vehicle is ${esc(job.vin)}.`,
           buttons: [{ text: "Retake the photo", cls: "gold", value: "retake" }, { text: "Keep it (marked not verified)", cls: "ghost", value: "keep" }] })
-      : await pop({ title: `Couldn't read the ${word}`, text: job.gear ? `It should say <b>${esc(job.vin)}</b>. Wipe off the sticker and retake it with the number inside the box on the screen.` : "Retake it with the VIN inside the box on the screen. Hold still, and avoid glare.",
-          buttons: [{ text: "Retake the photo", cls: "gold", value: "retake" }, ...(job.gear ? [{ text: "Fix the number", cls: "ghost", value: "fix" }] : []), { text: "Keep it (marked not verified)", cls: "ghost", value: "keep" }] });
+      : await pop({ title: `Couldn't read the ${word}`, text: `Can <b>you</b> read it in the photo? It should say<br><b>${esc(job.vin)}</b>${photo ? await closeUp(photo) : ""}`,
+          buttons: [{ text: "Yes, I can read it", cls: "gold", value: "photo" }, { text: "No, retake the photo", cls: "ghost", value: "retake" }, ...(job.gear ? [{ text: "Fix the number", cls: "ghost", value: "fix" }] : []), { text: "Keep it (marked not verified)", cls: "ghost", value: "keep" }] });
     if (r.value === "retake") { await retake(job, "vin"); continue; }
+    if (r.value === "photo") return "photo";
     if (r.value === "fix") { await typeSerial(job, job.vin, "Type it just like it is on the sticker."); continue; }
     return "notverified";
   }
@@ -676,7 +695,8 @@ async function checkLater() {
         if (!o.ok) return; // still no signal
         const fresh = await DB.get("jobs", job.id);
         if (!fresh || fresh[field] !== "unread") continue;
-        fresh[field] = look(o.text).result === "match" ? "verified" : "notverified";
+        const saw = look(o.text).result;
+        fresh[field] = saw === "match" ? "verified" : kind === "vin" && saw === "noread" ? "photo" : "notverified"; // not readable isn't the same as wrong
         await DB.put("jobs", fresh); changed = true;
       }
     }
@@ -696,6 +716,7 @@ async function decodeVin(vin) {
 const CHECK_TXT = {
   verified: ["ok", "✓ read from the photo"],
   unread: ["dim", "– not checked (no signal for the reader)"],
+  photo: ["ok", "✓ in the photo, zoom in to read it"],
   notverified: ["warn", "⚠ not verified by the photo"],
 };
 function checkLine(label, v) {
@@ -1390,13 +1411,13 @@ const App = {
       try {
         const img = await createImageBitmap(p.blob);
         const tall = p.clean ? img.height : Math.min(img.height, p.area ? p.area.h : Math.floor(img.height / 1.12));
-        const c = document.createElement("canvas"); const W = Math.min(640, img.width);
+        const c = document.createElement("canvas"); const W = Math.min(p.kind === "vin" ? 1600 : 640, img.width); // the number has to be readable when somebody zooms in
         c.width = W; c.height = Math.round(tall * W / img.width);
         c.getContext("2d").drawImage(img, 0, 0, img.width, tall, 0, 0, c.width, c.height);
-        return c.toDataURL("image/jpeg", 0.7);
+        return c.toDataURL("image/jpeg", p.kind === "vin" ? 0.85 : 0.7);
       } catch (e) { return ""; }
     };
-    const plain = { verified: "read from the photo", unread: "not checked (no signal)", notverified: "NOT verified by the photo" };
+    const plain = { verified: "read from the photo", unread: "not checked (no signal)", photo: "in the photo (the app couldn't read it, so zoom in to check it)", notverified: "NOT verified by the photo" };
     let body = "";
     for (const j of jobs) {
       const ph = (await DB.photosFor(j.id)).sort((a, b) => a.takenAt - b.takenAt);
@@ -1523,11 +1544,17 @@ ${body}</main></body></html>`;
       return;
     }
     const job = await DB.get("jobs", p.jobId);
-    el.innerHTML = `<img src="${u}" alt="">
+    el.innerHTML = `<div class="zoomer"><img src="${u}" alt="${esc(nameOf(job, p.kind))}"></div><div class="info" style="margin:6px 0 0">Tap the photo to zoom in</div>
       <div class="info">${esc(nameOf(job, p.kind))} · ${fmt(p.takenAt)}${p.geo ? "<br>Location saved on this phone only. It is never shared." : ""}<br>Fingerprint ${esc(p.hash.slice(0, 16))}…</div>
       ${job && !job.closedAt ? `<button class="btn ghost" style="max-width:300px" onclick="App.redo('${p.id}')">Retake this photo</button>` : ""}
       <button class="btn gold" style="max-width:300px" onclick="document.getElementById('view').style.display='none'">Close</button>`;
     el.style.display = "flex";
+    // 12/26 (Tom): tap to blow it up around that spot, drag to look around, tap again to go back
+    const box = el.querySelector(".zoomer"), img = box.querySelector("img");
+    img.onclick = e => {
+      const r = img.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+      if (box.classList.toggle("big")) { box.scrollLeft = img.offsetWidth * x - box.clientWidth / 2; box.scrollTop = img.offsetHeight * y - box.clientHeight / 2; }
+    };
   },
 };
 
