@@ -8,4 +8,5 @@ test("the Android app link file is there and right", () => {
   // Google Play signs the app with its own keys, so phones that install from the store check these two, not ours
   const has = start => links[0].target.sha256_cert_fingerprints.some(f => f.startsWith(start));
   assert.ok(has("57:51:EB:CF:"), "Google Play's classical key"); assert.ok(has("F5:C0:7A:8C:"), "Google Play's post-quantum key");
+  assert.ok(has("DD:F9:02:31:"), "Google Play's previous signing key (25 Dec 2026)");
 });
