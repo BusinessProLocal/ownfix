@@ -172,3 +172,19 @@ test("the house or anything else: just before and after photos, a Photo record, 
   assert.deepEqual(C.grade({ ...house, closedAt: 5 }, () => 1, []), { grade: "photo", why: [] });
   assert.ok(J.search("furnace", "any").length); assert.equal(J.search("furnace").length, 0); assert.equal(J.search("furnace", true).length, 0);
 });
+test("focus check: sharp writing goes green, blurry, dark or grainy stays red, and it never blocks the photo (Tom 12/26)", () => {
+  const W = 400, H = 120; let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const bars = (soft, lo, hi, grain) => { // printed bars, with edges `soft` pixels wide
+    const g = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = x % 40, t = Math.max(0, Math.min(1, 0.5 + (10 - Math.abs(p - 20)) / Math.max(1, soft))); g[y * W + x] = Math.max(0, Math.min(255, lo + (hi - lo) * t + (rnd() - 0.5) * grain)); }
+    return g;
+  };
+  const ok = g => C.sharpness(g, W, H) >= C.SHARP;
+  assert.equal(ok(bars(1, 20, 220, 8)), true);
+  assert.equal(ok(bars(1, 100, 170, 8)), true, "a faded sticker in focus");
+  assert.equal(ok(bars(14, 20, 220, 8)), false);
+  assert.equal(ok(bars(14, 100, 170, 8)), false, "a faded sticker out of focus");
+  assert.equal(ok(bars(1, 10, 14, 10)), false, "too dark");
+  const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8");
+  assert.doesNotMatch(app, /if \(!this\.sharp\)/, "red never stops anybody from taking the picture");
+});

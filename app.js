@@ -229,6 +229,29 @@ const Cam = {
     this.lens();
   },
   // ---- zoom (12/24, Tom): two fingers, or the - and + under the button. Uses the phone's own zoom as far as it goes, then enlarges the picture.
+  // 12/26 (Tom): red until the picture is sharp, green when it can be zoomed in on. It never stops anybody from taking it.
+  watching: 0, sharp: false,
+  watchFocus(on, inBox) {
+    clearInterval(this.watching); this.sharp = false;
+    const cam = $("cam"); cam.classList.remove("sharp", "soft");
+    if (!on) return;
+    const c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true });
+    let good = 0;
+    const look = () => {
+      const v = $("video"), W = v.videoWidth, H = v.videoHeight;
+      if (!W || !H) return;
+      const k = 1 / this.close, w = W * k * (inBox ? 0.8 : 0.6), h = H * k * (inBox ? 0.22 : 0.5);
+      c.width = Math.min(800, Math.round(w)); c.height = Math.max(1, Math.round(c.width * h / w));
+      g.drawImage(v, (W - w) / 2, (H - h) / 2, w, h, 0, 0, c.width, c.height);
+      const d = g.getImageData(0, 0, c.width, c.height).data, gray = new Uint8Array(d.length / 4);
+      for (let i = 0; i < gray.length; i++) gray[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
+      good = C.sharpness(gray, c.width, c.height) >= C.SHARP ? good + 1 : 0; // two good looks in a row, so it doesn't flicker
+      this.sharp = good >= 2;
+      cam.classList.toggle("sharp", this.sharp); cam.classList.toggle("soft", !this.sharp);
+      $("camFocus").textContent = this.sharp ? "In focus" : "Not in focus yet";
+    };
+    look(); this.watching = setInterval(look, 300);
+  },
   // Light (12/26, Tom): for a sticker under a seat or down in a mower deck. Only shows on phones that allow it.
   torch: false,
   light(on) {
@@ -285,6 +308,7 @@ const Cam = {
     g.drawImage(v, (w - w / k) / 2, (h - h / k) / 2, w / k, h / k, 0, 0, W, H);
   },
   stop() {
+    this.watchFocus(false);
     this.hw = null; this.waiting = null; $("video").style.transform = "";
     if (this.stream) this.stream.getTracks().forEach(t => t.stop());
     this.stream = null; $("video").srcObject = null;
@@ -423,7 +447,7 @@ const Cam = {
       }
       $("camLbl").textContent = label; $("camCount").textContent = hint;
       $("camDone").style.opacity = ".4";
-      $("cam").style.display = "flex";
+      $("cam").style.display = "flex"; this.watchFocus(true, false);
       const close = (b) => {
         $("cam").style.display = "none"; this.stop();
         $("shutter").onclick = $("video").onclick = $("camDone").onclick = $("camCancel").onclick = null;
@@ -458,7 +482,7 @@ const Cam = {
         done.style.opacity = taken >= min ? "1" : ".4";
       };
       upd();
-      $("cam").style.display = "flex";
+      $("cam").style.display = "flex"; this.watchFocus(true, !!aim);
       const close = () => {
         $("cam").style.display = "none"; this.stop();
         $("shutter").onclick = $("video").onclick = $("camDone").onclick = $("camCancel").onclick = null;

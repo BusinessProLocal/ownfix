@@ -105,6 +105,25 @@
     return { result: "noread", seen: [] };
   }
 
+  // ---------- is the picture sharp? (12/26, Tom: red until it's in focus, green when you can zoom in on it) ----------
+  // In a sharp picture an edge goes from dark to light in a step or two. In a blurry one it takes a lot of steps.
+  // So: the steepest edges, compared to how much light and dark there is. gray = brightness 0-255, w across, h down.
+  function sharpness(gray, w, h) {
+    const hist = new Uint32Array(256), steps = new Uint32Array(256), n = w * h, soft = new Uint8Array(n);
+    // smooth out the grain first: a dim, grainy picture is full of tiny jumps that aren't edges
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      soft[i] = (gray[i - w - 1] + gray[i - w] + gray[i - w + 1] + gray[i - 1] + gray[i] + gray[i + 1] + gray[i + w - 1] + gray[i + w] + gray[i + w + 1]) / 9;
+      hist[soft[i]]++;
+    }
+    for (let y = 2; y < h - 1; y++) for (let x = 2; x < w - 1; x++) { const i = y * w + x; steps[Math.max(Math.abs(soft[i] - soft[i - 1]), Math.abs(soft[i] - soft[i - w]))]++; }
+    const at = (list, part) => { let sum = 0; for (let v = 0; v < 256; v++) { sum += list[v]; if (sum >= n * part) return v; } return 255; };
+    const range = at(hist, 0.985) - at(hist, 0.01);
+    if (range < 25) return 0; // too dark, or nothing there to focus on
+    return Math.max(0, at(steps, 0.98) - 3 * at(steps, 0.5)) / range; // whatever jumps are everywhere is grain, not edges
+  }
+  const SHARP = 0.2;
+
   // ---------- equipment (12/26, Tom: mowers, tractors, anything you fix yourself) ----------
   // The number on the sticker, not a VIN: any length. Readers mix up O/0, Q/0, I/1 and L/1, so both sides get the same treatment.
   const plainSerial = s => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/[OQ]/g, "0").replace(/[IL]/g, "1");
@@ -199,7 +218,7 @@
     "Protective gear: safety glasses, gloves, and a mask for dust.",
   ];
 
-  const api = { HOUSE_SAFETY, AMAZON_TAG, SAFETY, GEAR_SAFETY, serialCheck, findSerial, needs, missingKinds, sameCar, grade, bigJump, odometerCheck, milesMatcher, lastKnownMiles, keyOf, vinCheckDigitOk, findVins, vinCheck, amazonLink, toolsUsedBefore };
+  const api = { sharpness, SHARP, HOUSE_SAFETY, AMAZON_TAG, SAFETY, GEAR_SAFETY, serialCheck, findSerial, needs, missingKinds, sameCar, grade, bigJump, odometerCheck, milesMatcher, lastKnownMiles, keyOf, vinCheckDigitOk, findVins, vinCheck, amazonLink, toolsUsedBefore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.TWChecks = api;
 })(typeof self !== "undefined" ? self : this);
