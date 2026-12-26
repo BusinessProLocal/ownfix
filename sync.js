@@ -131,7 +131,7 @@
     async function vehiclePass({ n, pic: PIC, field, path }, online, still) {
       const v = vehicle.get(n), pic = await DB.get("photos", PIC), known = state()[field] || "";
       const hash = pic ? await sha256(pic.blob) : "";
-      const kind = x => ["gear", "noVin", "noMeter"].filter(k => x[k]); // 12/26: equipment
+      const kind = x => ["gear", "any", "noVin", "noMeter"].filter(k => x[k]); // 12/26: equipment
       const say = x => x ? `${x.name}|${x.vin || ""}|${x.hash || ""}${kind(x).map(k => "|" + k).join("")}` : "";
       const mine = v ? say({ ...v, hash }) : "", theirs = say(online);
       if (mine === theirs) { if (known !== mine) update(x => { x[field] = mine; }); return; }

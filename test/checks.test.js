@@ -165,3 +165,10 @@ test("equipment: a number the app can't read but a person can still counts as So
   const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8");
   assert.match(app, /p\.kind === "vin" \? 1600 : 640/, "the shared report keeps the number big enough to zoom in on");
 });
+test("the house or anything else: just before and after photos, a Photo record, and its own job list (Tom 12/26)", () => {
+  const order = ["odo_start", "vin", "before", "oldpart", "during", "newpart", "video", "receipt", "after", "odo_end"], J = require("../joblist.js");
+  const house = { ver: 6, closedAt: null, gear: true, any: true, noVin: true, noMeter: true, vin: "" };
+  assert.deepEqual(C.missingKinds(house, order, () => 0), ["before", "after"]);
+  assert.deepEqual(C.grade({ ...house, closedAt: 5 }, () => 1, []), { grade: "photo", why: [] });
+  assert.ok(J.search("furnace", "any").length); assert.equal(J.search("furnace").length, 0); assert.equal(J.search("furnace", true).length, 0);
+});

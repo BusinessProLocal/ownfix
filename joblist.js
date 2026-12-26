@@ -75,19 +75,41 @@
       ["Starter or solenoid", "Socket set, Multimeter"]
     ]]
   ];
+  // 12/26 (Tom): the house, the furnace, anything you take care of
+  const HOUSE = [
+    ["Heat, water and air", [
+      ["Furnace or AC filter", ""],
+      ["Furnace or boiler service", "Screwdriver set, Shop vacuum, Wire brush"],
+      ["Water heater flush", "Garden hose, Bucket, Pliers"],
+      ["Dryer vent cleaning", "Vent brush, Shop vacuum, Screwdriver set"],
+      ["Well or water filter", "Filter wrench, Bucket"]
+    ]],
+    ["Inside", [
+      ["Plumbing repair", "Pipe wrench, Pliers, Bucket"],
+      ["Outlet, switch or light", "Voltage tester, Screwdriver set, Wire stripper"],
+      ["Smoke and CO detectors", "Step ladder"],
+      ["Appliance repair", "Screwdriver set, Nut driver set, Multimeter"]
+    ]],
+    ["Outside", [
+      ["Gutter cleaning", "Ladder, Gloves, Garden hose"],
+      ["Roof repair", "Ladder, Hammer, Pry bar"],
+      ["Paint or stain", "Brushes, Roller, Scraper"],
+      ["Deck, steps or siding", "Drill, Saw, Level, Hammer"]
+    ]]
+  ];
   const clean = s => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const flat = list => list.flatMap(([group, jobs]) => jobs.map(([title, tools]) => ({ group, title, tools: tools ? tools.split(", ") : [] })));
-  const ALL = flat(LIST), GEAR_ALL = flat(GEAR);
+  const ALL = flat(LIST), GEAR_ALL = flat(GEAR), HOUSE_ALL = flat(HOUSE);
 
   // Every word typed has to show up in the job (or its group), in any order: "rear pads", "fluid trans".
   function search(typed, gear) {
     const words = clean(typed).split(" ").filter(Boolean);
-    return (gear ? GEAR_ALL : ALL).filter(job => words.every(w => clean(job.title + " " + job.group).includes(w)));
+    return (gear === "any" ? HOUSE_ALL : gear ? GEAR_ALL : ALL).filter(job => words.every(w => clean(job.title + " " + job.group).includes(w)));
   }
   // "Transmission fluid change, front and rear" still finds the transmission job's tools.
   function toolsFor(title) {
     const t = clean(title);
-    const hit = ALL.concat(GEAR_ALL).filter(job => t.startsWith(clean(job.title))).sort((a, b) => b.title.length - a.title.length)[0];
+    const hit = ALL.concat(GEAR_ALL, HOUSE_ALL).filter(job => t.startsWith(clean(job.title))).sort((a, b) => b.title.length - a.title.length)[0];
     return hit ? hit.tools : [];
   }
   // Time from the first before photo to the first after photo: nobody types it, the stamps say it.
@@ -109,7 +131,7 @@
     const next = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000].find(x => n < x) || n || 1;
     return Math.max(0, Math.min(1, n / next));
   }
-  const api = { LIST, ALL, GEAR, GEAR_ALL, search, toolsFor, workSpan, spanText, gaugeFill, clean };
+  const api = { LIST, ALL, GEAR, GEAR_ALL, HOUSE, HOUSE_ALL, search, toolsFor, workSpan, spanText, gaugeFill, clean };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.TWJobs = api;
 })(typeof self !== "undefined" ? self : this);

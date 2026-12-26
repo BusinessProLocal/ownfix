@@ -147,7 +147,7 @@
     const wait = checks.filter(([, v]) => v === "unread");
     if (wait.length) return { grade: "waiting", why: ["The photos get checked when there's a signal"] };
     if (job.gear && !job.noVin && job.vinCheck === "photo") return { grade: "solid", why: ["The app couldn't read the serial number. Zoom in on the photo to check it."] };
-    if (job.gear) return job.noVin ? { grade: "photo", why: ["Gold also needs a number to match"] } : { grade: "gold", why: [] };
+    if (job.gear) return job.noVin ? { grade: "photo", why: job.any ? [] : ["Gold also needs a number to match"] } : { grade: "gold", why: [] };
     const more = [];
     if (!has("during") && !has("video") && !(has("oldpart") && has("newpart"))) more.push("photos or video of you doing the work");
     if (!has("receipt") && !job.noParts) more.push("a receipt");
@@ -191,7 +191,15 @@
     "Protective gear: safety glasses and heavy gloves.",
   ];
 
-  const api = { AMAZON_TAG, SAFETY, GEAR_SAFETY, serialCheck, findSerial, needs, missingKinds, sameCar, grade, bigJump, odometerCheck, milesMatcher, lastKnownMiles, keyOf, vinCheckDigitOk, findVins, vinCheck, amazonLink, toolsUsedBefore };
+  const HOUSE_SAFETY = [
+    "Power off at the breaker for anything electrical or with a motor.",
+    "Water shut off for plumbing. Gas shut off for a furnace, stove or water heater.",
+    "Smell gas? Get out and call the gas company.",
+    "Ladder on solid, level ground, with somebody nearby.",
+    "Protective gear: safety glasses, gloves, and a mask for dust.",
+  ];
+
+  const api = { HOUSE_SAFETY, AMAZON_TAG, SAFETY, GEAR_SAFETY, serialCheck, findSerial, needs, missingKinds, sameCar, grade, bigJump, odometerCheck, milesMatcher, lastKnownMiles, keyOf, vinCheckDigitOk, findVins, vinCheck, amazonLink, toolsUsedBefore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.TWChecks = api;
 })(typeof self !== "undefined" ? self : this);
