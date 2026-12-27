@@ -243,3 +243,8 @@ test("Tom's real MDX sticker: two L's stay L's, and a piece of the wrong thing i
   assert.equal(C.vinCheck(`VIN${vin}TYPEMPV`, vin, true).result, "match");
   const html = require("node:fs").readFileSync(require("node:path").join(__dirname, "../index.html"), "utf8"); assert.doesNotMatch(html, /\n  \.bar \{/, "the camera has a .bar too");
 });
+
+test("a dark dash doesn't make the camera refocus over and over (Tom 12/26)", () => {
+  const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8");
+  assert.match(app, /this\.tries >= 2/); assert.match(app, /this\.lastTry = 0; this\.tries = 0;/);
+});

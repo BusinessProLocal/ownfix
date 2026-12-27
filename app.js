@@ -277,13 +277,13 @@ const Cam = {
   focusMode: "",
   keep(more = {}) { return { advanced: [{ ...(this.focusMode ? { focusMode: this.focusMode } : {}), ...(this.torch ? { torch: true } : {}), ...more }] }; },
   // Still blurry after a couple of seconds: make the lens focus again.
-  lastTry: 0,
+  lastTry: 0, tries: 0,
   async refocus() {
     const t = this.stream && this.stream.getVideoTracks()[0];
-    if (!t || !t.getCapabilities || this.moving || Date.now() - this.lastTry < 2500) return;
+    if (!t || !t.getCapabilities || this.moving || this.tries >= 2 || Date.now() - this.lastTry < 4000) return; // two nudges, then leave it alone: asking over and over on a dark dash keeps the lens hunting
     const m = t.getCapabilities().focusMode || [], z = this.hw ? { zoom: this.hw.base * Math.min(this.zoom, this.hw.max) } : {};
     if (!m.includes("single-shot")) return;
-    this.lastTry = Date.now();
+    this.lastTry = Date.now(); this.tries++;
     try {
       await t.applyConstraints(this.keep({ ...z, focusMode: "single-shot" }));
       if (this.focusMode) setTimeout(() => { if (this.stream && t.readyState === "live" && !this.moving) t.applyConstraints(this.keep(this.hw ? { zoom: this.hw.base * Math.min(this.zoom, this.hw.max) } : {})).catch(() => {}); }, 1500);
@@ -298,7 +298,7 @@ const Cam = {
     const cam = $("cam"); cam.classList.remove("sharp", "soft");
     if (!on) return;
     const c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true });
-    let good = 0, bad = 0, readAt = 0; this.lastTry = 0;
+    let good = 0, bad = 0, readAt = 0; this.lastTry = 0; this.tries = 0;
     const c2 = document.createElement("canvas");
     const look = () => {
       const v = $("video"), W = v.videoWidth, H = v.videoHeight;
