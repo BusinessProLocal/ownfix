@@ -118,20 +118,31 @@
     }
     return o;
   }
-  function sharpness(gray, w, h) {
+  function sharpness(gray, w, h, top = 0.97) {
     const first = smooth(gray, w, h), pad = 6; // the first pass takes the grain out of a dim picture
     let again = first;
     for (let k = 0; k < 4; k++) again = smooth(again, w, h);
     const step = (p, i) => Math.max(Math.abs(p[i] - p[i - 1]), Math.abs(p[i] - p[i - w])), steps = new Uint32Array(2561);
     let n = 0, cut = 0;
     for (let y = pad; y < h - pad; y++) for (let x = pad; x < w - pad; x++) { steps[Math.round(step(first, y * w + x) * 10)]++; n++; }
-    for (let v = 0, sum = 0; v < steps.length; v++) { sum += steps[v]; if (sum >= n * 0.97) { cut = v / 10; break; } }
+    // half a step under, or evenly crisp edges would all round out of it
+    for (let v = 0, sum = 0; v < steps.length; v++) { sum += steps[v]; if (sum >= n * top) { cut = (v - 0.5) / 10; break; } }
     if (cut < 7) return 0; // too dark, or nothing there to focus on
     let before = 0, after = 0;
     for (let y = pad; y < h - pad; y++) for (let x = pad; x < w - pad; x++) { const i = y * w + x, s = step(first, i); if (s >= cut) { before += s; after += step(again, i); } }
     return 1 - after / before;
   }
   const SHARP = 0.29;
+  // 12/26 (Tom, his odometer looked good but never went green): a dash is mostly black, so the numbers' edges are a tiny part of
+  // the picture, and zooming in softens them a little. Look at fewer edges, and at half size too, where a readable number is still crisp.
+  function numbersSharp(gray, w, h) {
+    const W = w >> 1, H = h >> 1, half = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * 2 * w + x * 2; half[y * W + x] = (gray[i] + gray[i + 1] + gray[i + w] + gray[i + w + 1]) >> 2; }
+    return Math.max(sharpness(gray, w, h, 0.995), sharpness(half, W, H, 0.995)) >= SHARP;
+  }
+  // The reader looked at the box: did it make out a number that long, and was it sure?
+  const LONG = { miles: 4, hours: 2, vin: 8 };
+  const readable = (words, what) => (words || []).some(x => x.confidence >= 65 && String(x.text || "").replace(/[^A-Z0-9]/gi, "").length >= LONG[what]);
 
   // ---------- where a house job was done (12/26, Tom) ----------
   // What goes on the picture. The address alone only gets "(GPS)" when the phone really was there and it's the street the
@@ -245,7 +256,7 @@
     "Protective gear: safety glasses, gloves, and a mask for dust.",
   ];
 
-  const api = { sharpness, placeStamp, SHARP, HOUSE_SAFETY, AMAZON_TAG, SAFETY, GEAR_SAFETY, serialCheck, findSerial, needs, missingKinds, sameCar, grade, bigJump, odometerCheck, milesMatcher, lastKnownMiles, keyOf, vinCheckDigitOk, findVins, vinCheck, amazonLink, toolsUsedBefore };
+  const api = { sharpness, numbersSharp, readable, placeStamp, SHARP, HOUSE_SAFETY, AMAZON_TAG, SAFETY, GEAR_SAFETY, serialCheck, findSerial, needs, missingKinds, sameCar, grade, bigJump, odometerCheck, milesMatcher, lastKnownMiles, keyOf, vinCheckDigitOk, findVins, vinCheck, amazonLink, toolsUsedBefore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.TWChecks = api;
 })(typeof self !== "undefined" ? self : this);

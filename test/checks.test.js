@@ -206,3 +206,19 @@ test("the address stamp: clean when the phone was there, with the numbers when i
   assert.equal(C.placeStamp({ ...job, spot: false }, far), job.place);
   assert.equal(C.placeStamp({ place: "x", spot: true }, here), "", "only a house");
 });
+test("odometer goes green: a few bright numbers on a black dash, even a little soft from zooming (Tom 12/26, his never went green)", () => {
+  const W = 800, H = 390, digits = (tall, soft) => { // six upright strokes with a bar, about like numbers
+    const g = new Uint8Array(W * H).fill(14), t = Math.round(tall * 0.16), gap = Math.round(tall * 0.75), x0 = Math.round(W / 2 - gap * 3), y0 = (H - tall) >> 1;
+    for (let n = 0; n < 6; n++) for (let y = 0; y < tall; y++) for (let x = 0; x < gap * 0.7; x++) if (x < t || y < t) g[(y0 + y) * W + x0 + n * gap + x] = 220;
+    let a = Float32Array.from(g);
+    for (let k = 0; k < soft; k++) { const o = Float32Array.from(a); for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; o[i] = (a[i - W - 1] + a[i - W] + a[i - W + 1] + a[i - 1] + a[i] + a[i + 1] + a[i + W - 1] + a[i + W] + a[i + W + 1]) / 9; } a = o; }
+    return Uint8Array.from(a);
+  };
+  assert.ok(C.sharpness(digits(40, 0), W, H) < C.SHARP, "the old check missed these");
+  assert.ok(C.numbersSharp(digits(40, 0), W, H)); assert.ok(C.numbersSharp(digits(70, 3), W, H));
+  assert.equal(C.numbersSharp(digits(70, 60), W, H), false, "really blurry stays red");
+  assert.equal(C.numbersSharp(new Uint8Array(W * H).fill(14), W, H), false, "nothing there stays red");
+  const word = (text, confidence) => [{ text, confidence }];
+  assert.ok(C.readable(word("112348", 90), "miles")); assert.ok(!C.readable(word("112348", 30), "miles")); assert.ok(!C.readable(word("72", 95), "miles")); assert.ok(!C.readable(null, "miles"));
+  assert.ok(C.readable(word("5J8YD7H50", 80), "vin")); assert.ok(!C.readable(word("ACURA", 95), "vin"));
+});

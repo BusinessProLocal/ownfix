@@ -171,7 +171,9 @@ test("every camera setting keeps the lens focusing (Tom 12/26: zooming wiped out
   const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8");
   const calls = app.match(/\.applyConstraints\([^\n]{0,14}/g);
   assert.ok(calls.length >= 5);
-  for (const c of calls) assert.match(c, /applyConstraints\(this\.keep\(/, c);
+  const alone = calls.filter(c => !/applyConstraints\(this\.keep\(/.test(c));
+  assert.deepEqual(alone, [".applyConstraints({ advanced: [{"], "only the light may ask by itself, after asking with everything else failed");
+  assert.match(app, /\.catch\(\(\) => t\.applyConstraints\(\{ advanced: \[\{ torch: on \}\] \}\)\)/);
   assert.match(app, /if \(!audio\) await this\.focusingLens\(video\)/);
   assert.match(app, /if \(bad >= 5\) this\.refocus\(\)/);
 });

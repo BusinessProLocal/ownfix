@@ -135,7 +135,21 @@ const OCR = {
     })().catch(e => { this.loading = null; throw e; });
     return this.loading;
   },
-  failedAt: 0,
+  failedAt: 0, reading: 0, peeking: false,
+  // A quick look at what's in the camera's box, to turn the light green. Never gets in the way of a real reading.
+  async peek(canvas, what, still) {
+    if (this.peeking || this.reading || (!this.worker && Date.now() - this.failedAt < 300000)) return false;
+    this.peeking = true;
+    try {
+      const pic = await new Promise(r => canvas.toBlob(r, "image/png"));
+      const w = await this.load().catch(e => { this.failedAt = Date.now(); throw e; });
+      if (this.reading || !still()) return false;
+      await w.setParameters({ tessedit_char_whitelist: what === "vin" ? VIN_CHARS : DIGITS, tessedit_pageseg_mode: "11", classify_enable_learning: "0" });
+      if (this.reading || !still()) return false;
+      const r = await w.recognize(pic);
+      return C.readable(r && r.data && r.data.words, what);
+    } catch (e) { return false; } finally { this.peeking = false; }
+  },
   // Dash numbers are often bright on black, dim, or small. Gray it, stretch the contrast, dark numbers on white.
   // middle: just the middle half, twice as big, for small numbers. plain: only leaves the stamp off the bottom.
   async sharpen(blob, area, { middle = false, plain = false } = {}) {
@@ -190,7 +204,7 @@ const OCR = {
     // No signal in the garage: don't keep everyone waiting on every photo. Try again after 5 minutes.
     if (!this.worker && Date.now() - this.failedAt < 300000) return { ok: false, text: "" };
     const blob = photoOrBlob.blob || photoOrBlob, area = photoOrBlob.area;
-    let best = null;
+    let best = null; this.reading++;
     try {
       const w = await Promise.race([this.load(), limit(15000)]).catch(e => { this.failedAt = Date.now(); throw e; });
       const once = async (mode, pic, opts = {}) => {
@@ -214,6 +228,7 @@ const OCR = {
       }
       return hit || { ok: true, text: best || "" };
     } catch (e) { return best === null ? { ok: false, text: "" } : { ok: true, text: best }; }
+    finally { this.reading--; }
   },
 };
 const DIGITS = "0123456789";
@@ -268,12 +283,14 @@ const Cam = {
   // ---- zoom (12/24, Tom): two fingers, or the - and + under the button. Uses the phone's own zoom as far as it goes, then enlarges the picture.
   // 12/26 (Tom): red until the picture is sharp, green when it can be zoomed in on. It never stops anybody from taking it.
   watching: 0, sharp: false,
+  // inBox: "miles", "hours" or "vin" when there's a number to read in the box. Then the app reading it counts as green too.
   watchFocus(on, inBox) {
     clearInterval(this.watching); this.sharp = false;
     const cam = $("cam"); cam.classList.remove("sharp", "soft");
     if (!on) return;
     const c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true });
-    let good = 0, bad = 0; this.lastTry = 0;
+    let good = 0, bad = 0, readAt = 0; this.lastTry = 0;
+    const c2 = document.createElement("canvas");
     const look = () => {
       const v = $("video"), W = v.videoWidth, H = v.videoHeight;
       if (!W || !H) return;
@@ -282,24 +299,39 @@ const Cam = {
       g.drawImage(v, (W - w) / 2, (H - h) / 2, w, h, 0, 0, c.width, c.height);
       const d = g.getImageData(0, 0, c.width, c.height).data, gray = new Uint8Array(d.length / 4);
       for (let i = 0; i < gray.length; i++) gray[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
-      good = C.sharpness(gray, c.width, c.height) >= C.SHARP ? good + 1 : 0; // two good looks in a row, so it doesn't flicker
-      this.sharp = good >= 2; bad = good ? 0 : bad + 1;
+      good = (inBox ? C.numbersSharp(gray, c.width, c.height) : C.sharpness(gray, c.width, c.height) >= C.SHARP) ? good + 1 : 0; // two good looks in a row, so it doesn't flicker
+      const read = Date.now() - readAt < 2500;
+      this.sharp = good >= 2 || read; bad = good || read ? 0 : bad + 1;
+      if (inBox && !good && !OCR.peeking) { // dark numbers on white, full contrast, like the real reading
+        const n = new Uint32Array(256), at = p => { let s = 0; for (let i = 0; i < 256; i++) { s += n[i]; if (s > gray.length * p) return i; } return 255; };
+        for (const y of gray) n[y]++;
+        const lo = at(0.001), hi = Math.max(lo + 1, at(0.995)), flip = at(0.5) < (lo + hi) / 2, pic = new ImageData(c.width, c.height);
+        for (let i = 0; i < gray.length; i++) { const y = Math.max(0, Math.min(255, (gray[i] - lo) * 255 / (hi - lo))); pic.data[i * 4] = pic.data[i * 4 + 1] = pic.data[i * 4 + 2] = flip ? 255 - y : y; pic.data[i * 4 + 3] = 255; }
+        c2.width = c.width; c2.height = c.height; c2.getContext("2d").putImageData(pic, 0, 0);
+        const mine = this.watching;
+        OCR.peek(c2, inBox, () => this.watching === mine && !!this.stream).then(ok => { if (ok && this.watching === mine) readAt = Date.now(); });
+      }
       if (bad >= 5) this.refocus();
       cam.classList.toggle("sharp", this.sharp); cam.classList.toggle("soft", !this.sharp);
       $("camFocus").textContent = this.sharp ? "In focus" : "Not in focus yet";
     };
-    look(); this.watching = setInterval(look, 400);
+    this.watching = setInterval(look, 400); look();
   },
   // Light (12/26, Tom): for a sticker under a seat or down in a mower deck. Only shows on phones that allow it.
   torch: false,
   light(on) {
     this.torch = on; $("camLight").setAttribute("aria-pressed", on); $("camLight").textContent = on ? "Light on" : "Light";
     const t = this.stream && this.stream.getVideoTracks()[0];
-    if (t) t.applyConstraints(this.keep({ ...(this.hw ? { zoom: this.hw.base * Math.min(this.zoom, this.hw.max) } : {}), torch: on })).catch(() => { $("camLight").style.display = "none"; });
+    if (!t) return;
+    // A phone that won't take the light, focus and zoom in one go says nothing or says no. Then ask for the light by itself.
+    const lit = () => { const s = t.getSettings ? t.getSettings() : {}; return s.torch === undefined || s.torch === on; };
+    return t.applyConstraints(this.keep({ ...(this.hw ? { zoom: this.hw.base * Math.min(this.zoom, this.hw.max) } : {}), torch: on })).then(() => { if (!lit()) throw new Error("light"); })
+      .catch(() => t.applyConstraints({ advanced: [{ torch: on }] }))
+      .catch(() => { if (this.stream && t === this.stream.getVideoTracks()[0]) { this.torch = false; $("camLight").setAttribute("aria-pressed", false); $("camLight").textContent = "Light won't turn on"; } });
   },
   zoom: 1, max: 5, close: 1, hw: null, pinchedAt: 0, waiting: null, moving: false,
   lens() {
-    this.hw = null; this.torch = false; this.focusMode = ""; $("camLight").style.display = "none"; $("camLight").textContent = "Light"; $("camLight").setAttribute("aria-pressed", false);
+    this.hw = null; this.noZoom = false; this.torch = false; this.focusMode = ""; $("camLight").style.display = "none"; $("camLight").textContent = "Light"; $("camLight").setAttribute("aria-pressed", false);
     try {
       const t = this.stream.getVideoTracks()[0], caps = t.getCapabilities ? t.getCapabilities() : {}, q = caps.zoom;
       if (q && q.max > q.min) { const base = q.min <= 1 ? Math.min(1, q.max) : q.min; if (q.max / base > 1.05) this.hw = { track: t, base, max: q.max / base }; }
@@ -308,6 +340,20 @@ const Cam = {
     } catch (e) { this.hw = null; }
     this.max = this.hw ? Math.min(10, Math.max(5, this.hw.max)) : 5;
     this.setZoom(1);
+    this.lateLens(this.stream);
+  },
+  // Some phones only say they have a light, a zoom or a focus a moment after the camera opens. Look again.
+  lateLens(stream) {
+    for (const ms of [400, 1200, 2500]) setTimeout(() => {
+      if (!stream || this.stream !== stream) return;
+      const t = stream.getVideoTracks()[0], caps = t && t.getCapabilities ? t.getCapabilities() : {}, q = caps.zoom;
+      if (caps.torch) $("camLight").style.display = "block";
+      if (!this.focusMode && (caps.focusMode || []).includes("continuous")) { this.focusMode = "continuous"; t.applyConstraints(this.keep(this.hw ? { zoom: this.hw.base * Math.min(this.zoom, this.hw.max) } : {})).catch(() => {}); }
+      if (!this.hw && !this.noZoom && this.zoom === 1 && q && q.max > q.min) {
+        const base = q.min <= 1 ? Math.min(1, q.max) : q.min;
+        if (q.max / base > 1.05) { this.hw = { track: t, base, max: q.max / base }; this.max = Math.min(10, Math.max(5, this.hw.max)); this.setZoom(1); }
+      }
+    }, ms);
   },
   setZoom(z) {
     this.zoom = Math.max(1, Math.min(this.max, z));
@@ -325,7 +371,7 @@ const Cam = {
       while (this.waiting != null && this.hw) {
         const hw = this.hw, z = this.waiting; this.waiting = null;
         try { await hw.track.applyConstraints(this.keep({ zoom: hw.base * z })); }
-        catch (e) { if (this.hw === hw && this.stream) { this.hw = null; this.max = 5; this.setZoom(this.zoom); } }
+        catch (e) { if (this.hw === hw && this.stream) { this.hw = null; this.noZoom = true; this.max = 5; this.setZoom(this.zoom); } }
       }
     } finally { this.moving = false; }
   },
@@ -532,7 +578,7 @@ const Cam = {
         done.style.opacity = taken >= min ? "1" : ".4";
       };
       upd();
-      $("cam").style.display = "flex"; this.watchFocus(true, !!aim);
+      $("cam").style.display = "flex"; this.watchFocus(true, !aim ? "" : kind === "vin" ? "vin" : job.gear ? "hours" : "miles");
       const close = () => {
         $("cam").style.display = "none"; this.stop();
         $("shutter").onclick = $("video").onclick = $("camDone").onclick = $("camCancel").onclick = null;
