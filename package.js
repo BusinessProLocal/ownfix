@@ -46,11 +46,13 @@
 
   // report: { title, thing, badge, checks: [{ done, name, word }], lines: [[label, text]], note, logo }
   // photos: [{ name, when, hash, jpeg, w, h }]; logo is a JPEG too: { jpeg, w, h }
-  function pdf(report, photos) {
+  // jobs: [{ report, photos }], one after the other. More than one gets a list of them on the front.
+  function pdf(jobs, logo, front) {
+    let report = { logo };
     const objects = [], add = o => objects.push(o), images = [], pages = [];
     let ops = [], used = [], y = 0;
     const say = (s, x, size, { bold, color = TEXT } = {}) => ops.push(`BT /${bold ? "B" : "R"} ${size} Tf ${color} rg ${x.toFixed(1)} ${y.toFixed(1)} Td ${inPdf(s)} Tj ET`);
-    const picture = (p, x, y0, w, h) => { images.push(p); used.push(images.length); ops.push(`q ${w.toFixed(1)} 0 0 ${h.toFixed(1)} ${x.toFixed(1)} ${y0.toFixed(1)} cm /I${images.length} Do Q`); };
+    const picture = (p, x, y0, w, h) => { let n = images.indexOf(p) + 1; if (!n) n = images.push(p); used.push(n); ops.push(`q ${w.toFixed(1)} 0 0 ${h.toFixed(1)} ${x.toFixed(1)} ${y0.toFixed(1)} cm /I${n} Do Q`); };
     const start = () => {
       ops = []; used = [];
       // 12/26 (Tom): just the logo on white paper, no color behind it
@@ -66,6 +68,13 @@
         say(line, o.center ? (W - width(line, size, o.bold)) / 2 : x, size, o); y -= size * 1.35;
       }
     };
+    if (front) {
+      start(); text(front.title, 22, { bold: true, center: true }); text(front.thing, 12, { color: DIM, center: true }); y -= 14;
+      for (const j of jobs) { text(j.report.title, 13, { bold: true }); text([j.report.date, j.report.badge].filter(Boolean).join(", "), 11, { color: DIM }); y -= 6; }
+      end();
+    }
+    for (const one of jobs) {
+    report = { ...one.report, logo }; const photos = one.photos;
     start();
     text(report.title, 22, { bold: true, center: true }); text(report.thing, 12, { color: DIM, center: true });
     if (report.badge) text(report.badge, 12, { bold: true, center: true });
@@ -89,6 +98,7 @@
       text(`${report.title}, picture ${i + 1} of ${photos.length}`, 9, { color: DIM, center: true });
       end();
     });
+    }
     // 1 catalog, 2 page list, 3-4 fonts, then pictures, then a page and its drawing for each page
     const firstImage = 5, firstPage = firstImage + images.length;
     add(bytes("<< /Type /Catalog /Pages 2 0 R >>"));
