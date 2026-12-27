@@ -164,3 +164,11 @@ test("nothing restyles the pop-up box by accident (12/26: the photo check box sh
   const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "../index.html"), "utf8");
   assert.doesNotMatch(css.replace(/#pop \.box/g, ""), /(^|[\s,}])\.box\s*[{.]/m);
 });
+test("every camera setting keeps the lens focusing (Tom 12/26: zooming wiped out the focus setting, so photos stayed blurry)", () => {
+  const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8");
+  const calls = app.match(/\.applyConstraints\([^\n]{0,14}/g);
+  assert.ok(calls.length >= 5);
+  for (const c of calls) assert.match(c, /applyConstraints\(this\.keep\(/, c);
+  assert.match(app, /if \(!audio\) await this\.focusingLens\(video\)/);
+  assert.match(app, /if \(bad >= 5\) this\.refocus\(\)/);
+});

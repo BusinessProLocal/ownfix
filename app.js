@@ -225,9 +225,44 @@ const Cam = {
     const video = { facingMode: { ideal: "environment" }, width: { ideal: audio ? 1280 : 1920 }, height: { ideal: audio ? 720 : 1080 } };
     try { this.stream = await navigator.mediaDevices.getUserMedia({ video, audio }); }
     catch (e) { if (!audio) throw e; this.stream = await navigator.mediaDevices.getUserMedia({ video, audio: false }); }
+    if (!audio) await this.focusingLens(video);
     $("video").srcObject = this.stream;
     $("camAim").style.display = "none"; // only the miles and VIN photos turn it on
     this.lens();
+  },
+  // 12/26 (Tom: his own camera focused, ours didn't): some phones hand over a back lens that can't focus. Find one that can, and remember it.
+  async focusingLens(video) {
+    const modes = s => { const t = s.getVideoTracks()[0], c = t && t.getCapabilities ? t.getCapabilities() : {}; return c.focusMode || []; }, can = m => m.includes("continuous") || m.includes("single-shot");
+    const first = modes(this.stream);
+    if (!first.length || can(first)) return; // it focuses, or the phone doesn't say
+    try {
+      const from = this.stream.getVideoTracks()[0].getSettings().deviceId, saved = localStorage.getItem("tw_lens");
+      const backs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput" && d.deviceId !== from && /back|rear|environment/i.test(d.label)).sort((a, b) => (b.deviceId === saved) - (a.deviceId === saved));
+      this.stream.getTracks().forEach(t => t.stop()); // most phones only run one camera at a time
+      for (const d of backs) {
+        let s = null;
+        try { s = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: d.deviceId }, width: video.width, height: video.height } }); } catch (e) { continue; }
+        if (can(modes(s))) { this.stream = s; localStorage.setItem("tw_lens", d.deviceId); return; }
+        s.getTracks().forEach(t => t.stop());
+      }
+    } catch (e) {}
+    if (!this.stream.getVideoTracks().some(t => t.readyState === "live")) this.stream = await navigator.mediaDevices.getUserMedia({ video });
+  },
+  // Every change to the camera has to say "keep focusing" too: a new setting wipes out the ones before it.
+  focusMode: "",
+  keep(more = {}) { return { advanced: [{ ...(this.focusMode ? { focusMode: this.focusMode } : {}), ...(this.torch ? { torch: true } : {}), ...more }] }; },
+  // Still blurry after a couple of seconds: make the lens focus again.
+  lastTry: 0,
+  async refocus() {
+    const t = this.stream && this.stream.getVideoTracks()[0];
+    if (!t || !t.getCapabilities || this.moving || Date.now() - this.lastTry < 2500) return;
+    const m = t.getCapabilities().focusMode || [], z = this.hw ? { zoom: this.hw.base * Math.min(this.zoom, this.hw.max) } : {};
+    if (!m.includes("single-shot")) return;
+    this.lastTry = Date.now();
+    try {
+      await t.applyConstraints(this.keep({ ...z, focusMode: "single-shot" }));
+      if (this.focusMode) setTimeout(() => { if (this.stream && t.readyState === "live" && !this.moving) t.applyConstraints(this.keep(this.hw ? { zoom: this.hw.base * Math.min(this.zoom, this.hw.max) } : {})).catch(() => {}); }, 1500);
+    } catch (e) {}
   },
   // ---- zoom (12/24, Tom): two fingers, or the - and + under the button. Uses the phone's own zoom as far as it goes, then enlarges the picture.
   // 12/26 (Tom): red until the picture is sharp, green when it can be zoomed in on. It never stops anybody from taking it.
@@ -237,7 +272,7 @@ const Cam = {
     const cam = $("cam"); cam.classList.remove("sharp", "soft");
     if (!on) return;
     const c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true });
-    let good = 0;
+    let good = 0, bad = 0; this.lastTry = 0;
     const look = () => {
       const v = $("video"), W = v.videoWidth, H = v.videoHeight;
       if (!W || !H) return;
@@ -247,7 +282,8 @@ const Cam = {
       const d = g.getImageData(0, 0, c.width, c.height).data, gray = new Uint8Array(d.length / 4);
       for (let i = 0; i < gray.length; i++) gray[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
       good = C.sharpness(gray, c.width, c.height) >= C.SHARP ? good + 1 : 0; // two good looks in a row, so it doesn't flicker
-      this.sharp = good >= 2;
+      this.sharp = good >= 2; bad = good ? 0 : bad + 1;
+      if (bad >= 5) this.refocus();
       cam.classList.toggle("sharp", this.sharp); cam.classList.toggle("soft", !this.sharp);
       $("camFocus").textContent = this.sharp ? "In focus" : "Not in focus yet";
     };
@@ -258,16 +294,16 @@ const Cam = {
   light(on) {
     this.torch = on; $("camLight").setAttribute("aria-pressed", on); $("camLight").textContent = on ? "Light on" : "Light";
     const t = this.stream && this.stream.getVideoTracks()[0];
-    if (t) t.applyConstraints({ advanced: [{ ...(this.hw ? { zoom: this.hw.base * Math.min(this.zoom, this.hw.max) } : {}), torch: on }] }).catch(() => { $("camLight").style.display = "none"; });
+    if (t) t.applyConstraints(this.keep({ ...(this.hw ? { zoom: this.hw.base * Math.min(this.zoom, this.hw.max) } : {}), torch: on })).catch(() => { $("camLight").style.display = "none"; });
   },
   zoom: 1, max: 5, close: 1, hw: null, pinchedAt: 0, waiting: null, moving: false,
   lens() {
-    this.hw = null; this.torch = false; $("camLight").style.display = "none"; $("camLight").textContent = "Light"; $("camLight").setAttribute("aria-pressed", false);
+    this.hw = null; this.torch = false; this.focusMode = ""; $("camLight").style.display = "none"; $("camLight").textContent = "Light"; $("camLight").setAttribute("aria-pressed", false);
     try {
       const t = this.stream.getVideoTracks()[0], caps = t.getCapabilities ? t.getCapabilities() : {}, q = caps.zoom;
       if (q && q.max > q.min) { const base = q.min <= 1 ? Math.min(1, q.max) : q.min; if (q.max / base > 1.05) this.hw = { track: t, base, max: q.max / base }; }
       if (caps.torch) $("camLight").style.display = "block";
-      if ((caps.focusMode || []).includes("continuous")) t.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+      if ((caps.focusMode || []).includes("continuous")) { this.focusMode = "continuous"; t.applyConstraints(this.keep()).catch(() => {}); }
     } catch (e) { this.hw = null; }
     this.max = this.hw ? Math.min(10, Math.max(5, this.hw.max)) : 5;
     this.setZoom(1);
@@ -287,7 +323,7 @@ const Cam = {
     try {
       while (this.waiting != null && this.hw) {
         const hw = this.hw, z = this.waiting; this.waiting = null;
-        try { await hw.track.applyConstraints({ advanced: [{ zoom: hw.base * z, ...(this.torch ? { torch: true } : {}) }] }); }
+        try { await hw.track.applyConstraints(this.keep({ zoom: hw.base * z })); }
         catch (e) { if (this.hw === hw && this.stream) { this.hw = null; this.max = 5; this.setZoom(this.zoom); } }
       }
     } finally { this.moving = false; }
