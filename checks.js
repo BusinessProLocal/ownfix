@@ -108,21 +108,30 @@
   // ---------- is the picture sharp? (12/26, Tom: red until it's in focus, green when you can zoom in on it) ----------
   // In a sharp picture an edge goes from dark to light in a step or two. In a blurry one it takes a lot of steps.
   // So: the steepest edges, compared to how much light and dark there is. gray = brightness 0-255, w across, h down.
-  function sharpness(gray, w, h) {
-    const hist = new Uint32Array(256), steps = new Uint32Array(256), n = w * h, soft = new Uint8Array(n);
-    // smooth out the grain first: a dim, grainy picture is full of tiny jumps that aren't edges
+  // Blur the picture again and see how much of its strongest edges are lost. A sharp picture loses a lot, a blurry one
+  // was already soft and loses little. Works on any subject, not just printed numbers (checked on real photos 12/26).
+  function smooth(g, w, h) {
+    const o = new Float32Array(w * h);
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
       const i = y * w + x;
-      soft[i] = (gray[i - w - 1] + gray[i - w] + gray[i - w + 1] + gray[i - 1] + gray[i] + gray[i + 1] + gray[i + w - 1] + gray[i + w] + gray[i + w + 1]) / 9;
-      hist[soft[i]]++;
+      o[i] = (g[i - w - 1] + g[i - w] + g[i - w + 1] + g[i - 1] + g[i] + g[i + 1] + g[i + w - 1] + g[i + w] + g[i + w + 1]) / 9;
     }
-    for (let y = 2; y < h - 1; y++) for (let x = 2; x < w - 1; x++) { const i = y * w + x; steps[Math.max(Math.abs(soft[i] - soft[i - 1]), Math.abs(soft[i] - soft[i - w]))]++; }
-    const at = (list, part) => { const all = list.reduce((a, b) => a + b, 0); let sum = 0; for (let v = 0; v < 256; v++) { sum += list[v]; if (sum >= all * part) return v; } return 255; };
-    const range = at(hist, 0.985) - at(hist, 0.01);
-    if (range < 25) return 0; // too dark, or nothing there to focus on
-    return Math.max(0, at(steps, 0.98) - 3 * at(steps, 0.5)) / range; // whatever jumps are everywhere is grain, not edges
+    return o;
   }
-  const SHARP = 0.2;
+  function sharpness(gray, w, h) {
+    const first = smooth(gray, w, h), pad = 6; // the first pass takes the grain out of a dim picture
+    let again = first;
+    for (let k = 0; k < 4; k++) again = smooth(again, w, h);
+    const step = (p, i) => Math.max(Math.abs(p[i] - p[i - 1]), Math.abs(p[i] - p[i - w])), steps = new Uint32Array(2561);
+    let n = 0, cut = 0;
+    for (let y = pad; y < h - pad; y++) for (let x = pad; x < w - pad; x++) { steps[Math.round(step(first, y * w + x) * 10)]++; n++; }
+    for (let v = 0, sum = 0; v < steps.length; v++) { sum += steps[v]; if (sum >= n * 0.97) { cut = v / 10; break; } }
+    if (cut < 7) return 0; // too dark, or nothing there to focus on
+    let before = 0, after = 0;
+    for (let y = pad; y < h - pad; y++) for (let x = pad; x < w - pad; x++) { const i = y * w + x, s = step(first, i); if (s >= cut) { before += s; after += step(again, i); } }
+    return 1 - after / before;
+  }
+  const SHARP = 0.29;
 
   // ---------- equipment (12/26, Tom: mowers, tractors, anything you fix yourself) ----------
   // The number on the sticker, not a VIN: any length. Readers mix up O/0, Q/0, I/1 and L/1, so both sides get the same treatment.

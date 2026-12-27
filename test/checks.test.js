@@ -188,3 +188,10 @@ test("focus check: sharp writing goes green, blurry, dark or grainy stays red, a
   const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8");
   assert.doesNotMatch(app, /if \(!this\.sharp\)/, "red never stops anybody from taking the picture");
 });
+test("focus check on a real photo: green when sharp, red when blurry (12/26: it only knew printed numbers, so real photos stayed red)", () => {
+  const W = 420, H = 300, sharp = new Uint8Array(require("node:fs").readFileSync(require("node:path").join(__dirname, "focus-photo.raw")));
+  assert.equal(sharp.length, W * H);
+  const blur = (g, times) => { for (; times--;) { const o = Uint8Array.from(g); for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) { let s = 0; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) s += g[(y + j) * W + x + i]; o[y * W + x] = s / 25; } g = o; } return g; };
+  assert.ok(C.sharpness(sharp, W, H) >= C.SHARP);
+  assert.ok(C.sharpness(blur(sharp, 3), W, H) < C.SHARP);
+});
