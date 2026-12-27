@@ -380,7 +380,7 @@ const Cam = {
     if (where) g.fillText(where, W / 2, H + base * 1.12, W * 0.96);
     const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.85));
     const hash = await sha256(blob);
-    const photo = { id: uid(), jobId: job.id, kind, takenAt: now, clean: true, hash, blob, area: { w: W, h: H } };
+    const photo = { id: uid(), jobId: job.id, kind, takenAt: now, clean: true, hash, blob, area: { w: W, h: H }, ...(where.endsWith(" (GPS)") ? { here: true } : {}) };
     const fl = $("flash"); fl.style.opacity = ".8"; setTimeout(() => fl.style.opacity = "0", 120);
     if (navigator.vibrate) navigator.vibrate(40);
     return photo;
@@ -803,13 +803,33 @@ const CHECK_TXT = {
   notverified: ["warn", "⚠ not verified by the photo"],
 };
 // 12/26 (Tom): a check box next to everything the job calls for, so you can see what's done and what isn't
+const tick = (done, name, word) => `<div class="tick ${done ? "done" : "todo"}"><i>${done ? "&#10003;" : ""}</i><span>${esc(name)}${word ? `<small>${esc(word)}</small>` : ""}</span></div>`;
+// The address is only "confirmed" by photos taken there with the GPS on. Typed in with no GPS says so.
+function placeInfo(j, photos) {
+  if (!j.any || !j.place) return null;
+  const all = photos.filter(p => p.kind !== "video").length, here = photos.filter(p => p.here).length;
+  return { place: j.place, ok: here > 0, word: here ? `Confirmed by the GPS on ${here} of ${all} photo${all === 1 ? "" : "s"}` : j.spot ? "The GPS hasn't confirmed it on a photo yet" : "Typed in, not confirmed by the GPS" };
+}
+// 12/26 (Tom): the facts of the job with a check mark by each one: when, how long, where, then the photos
+function confirmed(j, s, photos, span) {
+  const at = placeInfo(j, photos);
+  return tick(true, `Started ${fmt(j.startedAt)}`)
+    + (j.closedAt ? tick(true, `Finished ${fmt(j.closedAt)}`, [span && `${span} from the before to the after photos`, s.days > 1 && `${s.days} days`].filter(Boolean).join(", ")) : tick(false, "Finished", "Not finished yet"))
+    + (at ? tick(at.ok, at.place, at.word) : "") + doneList(j, s);
+}
 function doneList(j, s) {
   const checkOf = { odo_start: j.startCheck, odo_end: j.endCheck, vin: j.vinCheck };
   return ORDER.filter(k => needed(j, k) || s.n(k)).map(k => {
     const want = needed(j, k), done = want ? !s.missing.includes(k) : true, v = checkOf[k], again = done && v === "notverified";
-    const word = again ? CHECK_TXT[v][1] : !done ? "Still needed" : k === "receipt" && j.noParts && !s.n(k) ? "No parts bought" : v && CHECK_TXT[v] ? CHECK_TXT[v][1] : "";
-    return `<div class="tick ${again || !done ? "todo" : "done"}"><i>${again || !done ? "" : "&#10003;"}</i><span>${esc(nameOf(j, k))}${word ? `<small>${esc(word)}</small>` : ""}</span></div>`;
+    const word = again ? "Not verified by the photo" : !done ? "Still needed" : k === "receipt" && j.noParts && !s.n(k) ? "No parts bought" : v && CHECK_TXT[v] ? CHECK_TXT[v][1].replace(/^[✓–⚠]\s*/, "") : "";
+    return tick(!again && done, nameOf(j, k), word);
   }).join("");
+}
+function mapBox(spot) {
+  const at = encodeURIComponent(spot.replace(" ", ""));
+  return `<div class="map"><span>No signal for the map. Tap to try Google Maps.</span>
+    <iframe src="https://www.google.com/maps?q=${at}&z=17&output=embed" title="Map of this spot" loading="lazy" tabindex="-1"></iframe>
+    <a href="https://www.google.com/maps?q=${at}" target="_blank" rel="noopener" aria-label="Open this spot in Google Maps"></a></div>`;
 }
 function checkLine(label, v) {
   if (!v || !CHECK_TXT[v]) return "";
@@ -1195,9 +1215,7 @@ const App = {
     return `<div class="card sec"><h3>Where you did the work</h3>
       <div class="note">Optional. Stamps the address on this job's photos. Anybody you share them with will see it.</div>
       <button class="switch${on ? " on" : ""}" role="switch" aria-checked="${on}" onclick="App.flipSpot('${j.id}')"><b>GPS</b><span>${on ? "On" : "Off"}</span><i></i></button>
-      ${at ? `<div class="map"><span>No signal for the map. Tap to try Google Maps.</span>
-        <iframe src="https://www.google.com/maps?q=${at}&z=17&output=embed" title="Map of this spot" loading="lazy" tabindex="-1"></iframe>
-        <a href="https://www.google.com/maps?q=${at}" target="_blank" rel="noopener" aria-label="Open this spot in Google Maps"></a></div>` : ""}
+      ${at ? mapBox(at) : ""}
       <label for="place" class="placel">${at && j.found ? "Is this the right address? Fix it if it isn't." : "Address"}</label>
       <input id="place" maxlength="80" autocomplete="street-address" placeholder="12 Main Street, Sanford, Maine" value="${esc(j.place || "")}">
       ${on ? `<button class="btn ghost" onclick="App.findMe('${j.id}')">Find my address again</button><div class="note">The map comes from Google and the address lookup from Google or OpenStreetMap, so they get the spot when you turn this on.</div>` : ""}</div>`;
@@ -1378,18 +1396,16 @@ const App = {
     const open = !j.closedAt;
     let h = `<div class="card"><h2>${esc(j.title)}</h2>
       <div class="note">${esc(j.vehicle)}${j.vin ? (j.gear ? " · Serial number " : " · VIN ") + esc(j.vin) : ""}</div>
-      <div class="note">Started ${fmt(j.startedAt)}${j.closedAt ? "<br>Finished " + fmt(j.closedAt) + ` · ${s.days} day${s.days > 1 ? "s" : ""}` : ""}</div>
       ${s.pill}${s.why.map(w => `<div class="note" style="margin-top:4px">${esc(w)}</div>`).join("")}
       ${j.gear ? (j.noMeter ? "" : `<div style="margin-top:12px"><div class="note">Hours</div><div class="odo">${hours(j.startMiles).replace(/ hours?/, "")}</div></div>`) : `<div class="row2" style="margin-top:12px">
         <div><div class="note">Start</div><div class="odo">${miles(j.startMiles)}</div></div>
         <div><div class="note">Finish</div><div class="odo">${miles(j.endMiles)}</div></div>
       </div>`}
       ${j.endMiles != null && j.startMiles != null ? `<div class="note" style="margin-top:6px">Driven during the job: ${miles(j.endMiles - j.startMiles)}</div>` : ""}
-      ${span ? `<div class="note" style="margin-top:6px">Before to after photos: ${span}</div>` : ""}
-      <div class="ticks">${doneList(j, s)}</div>
+      <h3 class="conf">${open ? "Confirmed so far" : "Confirmed"}</h3>
+      <div class="ticks">${confirmed(j, s, photos, span)}${j.safetySeenAt ? tick(true, `Safety suggestions seen ${fmt(j.safetySeenAt)}`) : ""}${Sync.on() ? (await Sync.isSaved(j) ? tick(true, `Saved online ${fmt(Sync.savedAt(id))}`) : tick(false, "Saved online", "Not saved yet")) : ""}</div>
+      ${!open && j.any && j.at && placeInfo(j, photos)?.ok ? mapBox(j.at) : ""}
       <div class="checks">${j.gear && j.noVin && !j.any ? `<div class="chk dim">– No number on it</div>` : ""}
-      ${j.safetySeenAt ? `<div class="chk ok">✓ Safety suggestions seen ${fmt(j.safetySeenAt)}</div>` : ""}
-      ${Sync.on() ? (await Sync.isSaved(j) ? `<div class="chk ok">✓ Saved online ${fmt(Sync.savedAt(id))}</div>` : `<div class="chk dim">– Not saved online yet</div>`) : ""}
       ${j.restoredAt ? `<div class="chk dim">– Brought in from a backup ${fmtDate(j.restoredAt)}, fingerprints matched</div>` : ""}</div>
     </div>`;
     // still open = still fixable
@@ -1614,6 +1630,7 @@ const App = {
       body += `<section><h2>${esc(j.title)}</h2>
         <p>${fmt(j.startedAt)} to ${fmt(j.closedAt)}${j.gear ? (j.noMeter ? "" : `<br>Hours: ${hours(j.startMiles).replace(/ hours?/, "")}`) : `<br>Miles: ${miles(j.startMiles)} → ${miles(j.endMiles)}`}
         ${j.startCheck ? `<br>${j.gear ? "Hours" : "Starting miles"}: ${plain[j.startCheck] || ""}` : ""}${j.endCheck ? `<br>Ending miles: ${plain[j.endCheck] || ""}` : ""}${j.vinCheck ? `<br>${nameOf(j, "vin")}: ${plain[j.vinCheck] || ""}` : ""}${j.gear && j.noVin && !j.any ? "<br>No serial number on it" : ""}
+        ${placeInfo(j, ph) ? `<br>Done at: <b>${esc(j.place)}</b><br>${esc(placeInfo(j, ph).word)}` : ""}
         <br>Record: <b>${esc(status(j, ph).name)}</b>${(j.parts || []).length ? `<br>Part numbers: ${esc(j.parts.join(", "))}` : ""}${j.noParts ? "<br>No parts bought" : ""}
         ${J.workSpan(ph.concat(j.away || [])) ? `<br>Before to after photos: ${J.spanText(J.workSpan(ph.concat(j.away || [])))}` : ""}${j.restoredAt ? `<br>Brought in from a backup ${fmtDate(j.restoredAt)}; every photo matched its fingerprint` : ""}
         ${j.safetySeenAt ? `<br>Safety suggestions seen ${fmt(j.safetySeenAt)}` : ""}

@@ -10,7 +10,7 @@
 
   // which photos go online, and which stay on the phone (only their details go, so the count and fingerprints still show)
   const staysHome = p => p.kind === "video" || (!p.clean && !!p.geo);
-  const plain = ({ blob, geo, jobId, ...p }) => p;
+  const plain = ({ blob, geo, jobId, here, ...p }) => p;
   function pack(job, photos) {
     const list = photos.slice().sort((a, b) => a.takenAt - b.takenAt || (a.id < b.id ? -1 : 1));
     const { away = [], place, spot, at, found, ...rest } = job; // 12/26: the address and GPS choice stay on this phone; the stamp is on the photos

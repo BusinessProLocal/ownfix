@@ -156,7 +156,7 @@ test("on a job, the photos to take come before the extra buttons and the videos 
 test("every job is one tap from the front page, and the top of a job has check boxes (Tom 12/26)", () => {
   const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8");
   assert.match(app, /onclick="App\.jobs\(\)">See all my jobs</);
-  assert.match(app, /class="ticks">\$\{doneList\(j, s\)\}/);
+  assert.match(app, /class="ticks">\$\{confirmed\(j, s, photos, span\)\}/);
 });
 test("every photo box has a big check box, and receipts are just Receipts (Tom 12/26)", () => {
   const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8");
@@ -181,4 +181,14 @@ test("GPS is a switch on the job, and a saved photo says so in big letters with 
   assert.match(app, /class="map"/); assert.match(app, /output=embed/); assert.match(app, /Open this spot in Google Maps/);
   assert.match(app, /title: "✓ Photo saved"/); assert.match(app, /Take another photo/); assert.match(app, /Done, go to the next step/);
   assert.match(read("privacy.html"), /the little map comes from Google, so they get that spot/);
+});
+test("a finished house job still shows the address, and it's only confirmed by photos taken there (Tom 12/26)", () => {
+  const app = read("app.js"), at = app.indexOf("function placeInfo("), src = app.slice(at, app.indexOf("\n}\n", at) + 2);
+  const placeInfo = new Function(src + "; return placeInfo;")(), job = { any: true, place: "12 Main St", spot: true };
+  assert.deepEqual([placeInfo(job, [{ kind: "before", here: true }, { kind: "after" }]).ok, placeInfo(job, [{ kind: "before", here: true }, { kind: "after" }]).word], [true, "Confirmed by the GPS on 1 of 2 photos"]);
+  assert.equal(placeInfo(job, [{ kind: "before" }]).ok, false);
+  assert.match(placeInfo({ ...job, spot: false }, [{ kind: "before" }]).word, /Typed in/);
+  assert.equal(placeInfo({ place: "x" }, []), null);
+  assert.match(app, /where\.endsWith\(" \(GPS\)"\) \? \{ here: true \}/);
+  assert.match(app, /Done at: <b>/, "it's on the shared report too");
 });
