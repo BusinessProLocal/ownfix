@@ -1414,7 +1414,7 @@ const App = {
     const photos = (await DB.photosFor(id)).sort((a, b) => a.takenAt - b.takenAt);
     const s = status(j, photos), span = J.spanText(J.workSpan(photos.concat(j.away || [])));
     const open = !j.closedAt;
-    let h = `<div class="card"><h2>${esc(j.title)}</h2>
+    let h = `<div class="card">${open ? "" : `<button class="btn gold" style="margin:0 0 14px" onclick="App.report(['${id}'])">Print</button>`}<h2>${esc(j.title)}</h2>
       <div class="note">${esc(j.vehicle)}${j.vin ? (j.gear ? " · Serial number " : " · VIN ") + esc(j.vin) : ""}</div>
       ${s.pill}${s.why.map(w => `<div class="note" style="margin-top:4px">${esc(w)}</div>`).join("")}
       ${j.gear ? (j.noMeter ? "" : `<div style="margin-top:12px"><div class="note">Hours</div><div class="odo">${hours(j.startMiles).replace(/ hours?/, "")}</div></div>`) : `<div class="row2" style="margin-top:12px">
@@ -1428,7 +1428,6 @@ const App = {
       <div class="checks">${j.gear && j.noVin && !j.any ? `<div class="chk dim">– No number on it</div>` : ""}
       ${j.restoredAt ? `<div class="chk dim">– Brought in from a backup ${fmtDate(j.restoredAt)}, fingerprints matched</div>` : ""}</div>
     </div>`;
-    if (!open) h += `<button class="btn gold" onclick="App.report(['${id}'])">See, print or send the PDF</button>`; // 12/26: it was at the bottom and he never found it
     // still open = still fixable
     if (open && j.startMiles != null && !settled(j.startCheck) && needed(j, "odo_start")) h += `<button class="btn ghost" onclick="App.fixCheck('${id}','odo_start')">Fix the ${j.gear ? "hours" : "starting miles"}</button>`;
     if (open && j.vinCheck === "notverified") h += `<button class="btn ghost" onclick="App.fixCheck('${id}','vin')">Take the ${j.gear ? "number" : "VIN"} photo again</button>`;
@@ -1692,28 +1691,34 @@ ${body}</main></body></html>`;
   rep: null,
   async reportOf(j) { // everything that goes on it, for the screen and for the PDF
     const every = (await DB.photosFor(j.id)).sort((a, b) => a.takenAt - b.takenAt), pics = every.filter(p => p.kind !== "video"), s = status(j, every), span = J.spanText(J.workSpan(every.concat(j.away || [])));
-    const lines = [j.gear ? !j.noMeter && ["Hours", hours(j.startMiles).replace(/ hours?/, "")] : ["Miles", `${miles(j.startMiles)} to ${miles(j.endMiles)}`], j.vin && [j.gear ? "Serial number" : "VIN", j.vin],
-      (j.parts || []).length && ["Part numbers", j.parts.join(", ")], (j.tools || []).length && ["Tools used", j.tools.join(", ")], j.notes && ["Notes", j.notes]].filter(Boolean);
+    const at = placeInfo(j, every), number = C.reportNo(j.id), mi = j.startMiles != null && j.endMiles != null;
+    const glance = [["Record", s.name], ["Finished", fmtDate(j.closedAt)], span ? ["Time", span] : null, j.gear ? (j.noMeter ? null : ["Hours", hours(j.startMiles).replace(/ hours?/, "")]) : mi ? ["Miles", miles(j.endMiles).replace(/ miles?/, "")] : null, ["Pictures", `${pics.length} of ${pics.length}`]].filter(Boolean);
+    const lines = [[j.any ? "For" : j.gear ? "Equipment" : "Vehicle", j.vehicle], j.vin && [j.gear ? "Serial number" : "VIN", j.vin], at && ["Address", at.place], !j.gear && mi && ["Miles", `${miles(j.startMiles)} to ${miles(j.endMiles)}`],
+      (j.parts || []).length && ["Part numbers", j.parts.join(", ")], (j.tools || []).length && ["Tools used", j.tools.join(", ")]].filter(Boolean);
     const list = confirmed(j, s, every, span) + (j.safetySeenAt ? tick(true, `Safety suggestions seen ${fmt(j.safetySeenAt)}`) : ""); // the same list that's on the job
-    return { j, pics, videos: every.length - pics.length, badge: s.name, lines, list };
+    return { j, pics, videos: every.length - pics.length, badge: s.name, number, glance, lines, list };
   },
   async report(ids) {
     const jobs = [];
     for (const id of ids) { const j = await DB.get("jobs", id); if (j && j.closedAt) jobs.push(await this.reportOf(j)); }
     if (!jobs.length) return;
     this.go("report"); this.rep = { jobs, on: new Set(jobs.flatMap(x => x.pics.map(p => p.id))) };
-    $("main").innerHTML = `<h1 class="head">Your report</h1><p class="note tapnote">This is what they'll get. Tap a picture to leave it out.${jobs.some(x => x.pics.some(p => p.kind === "receipt")) ? " Leave out a receipt if it shows a card number." : ""}</p>
-      ${jobs.map(x => `<section class="paper"><img class="plogo" src="logo-print.jpg?v=1" alt="OwnFix"><h2>${esc(x.j.title)}</h2><p>${esc(x.j.vehicle)}<br><b>${esc(x.badge)}</b></p>
-        <h3>Confirmed</h3><div class="ticks">${x.list}</div>${x.lines.map(([a, b]) => `<p class="pl"><b>${esc(a)}</b><br>${esc(b)}</p>`).join("")}
-        <div class="picks">${x.pics.map(p => `<button type="button" class="pick" id="pick-${p.id}" role="checkbox" onclick="App.pickOne('${p.id}')"><img src="${this.url(p.blob)}" alt=""><i></i><span>${esc(nameOf(x.j, p.kind))}<br>${fmt(p.takenAt)}</span></button>`).join("")}</div></section>`).join("")}
-      <div class="bar"><button class="btn gold" id="makePack" onclick="App.makePack()"></button></div>`;
+    $("main").innerHTML = `<p class="note tapnote">Tap a picture to leave it out.${jobs.some(x => x.pics.some(p => p.kind === "receipt")) ? " Leave out a receipt if it shows a card number." : ""}</p>
+      ${jobs.map((x, n) => `<section class="paper"><div class="phead"><img src="logo-print.jpg?v=1" alt="OwnFix"><p><b>Report ${x.number}</b><br>${fmtDate(Date.now())}</p></div>
+        <h2>${esc(x.j.title)}</h2><p class="for">${esc(x.j.vehicle)}</p>
+        <div class="glance">${x.glance.map(([a, b]) => `<div><small>${a}</small><b${a === "Pictures" ? ` id="count${n}"` : ""}>${esc(b)}</b></div>`).join("")}</div>
+        <h3>Details</h3><dl>${x.lines.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl>
+        <h3>What was confirmed</h3><div class="ticks">${x.list}</div>
+        ${x.j.notes ? `<h3>Notes</h3><p class="pl">${esc(x.j.notes)}</p>` : ""}
+        <h3>Photos</h3><div class="picks">${x.pics.map(p => `<button type="button" class="pick" id="pick-${p.id}" role="checkbox" onclick="App.pickOne('${p.id}')"><img src="${this.url(p.blob)}" alt=""><i></i><span><b>${esc(nameOf(x.j, p.kind))}</b><br>${fmt(p.takenAt)}</span></button>`).join("")}</div></section>`).join("")}
+      <div class="bar"><button class="btn gold" id="makePack" onclick="App.makePack()">Print</button></div>`;
     this.showPicks(); scrollTo(0, 0);
   },
   pickOne(pid) { const on = this.rep.on; if (on.has(pid)) on.delete(pid); else on.add(pid); this.showPicks(); },
   showPicks() {
     const { jobs, on } = this.rep;
     for (const p of jobs.flatMap(x => x.pics)) { const b = $("pick-" + p.id), yes = on.has(p.id); b.classList.toggle("on", yes); b.setAttribute("aria-checked", yes); b.querySelector("i").textContent = yes ? "\u2713" : ""; }
-    $("makePack").textContent = `Print, send or save (${on.size} picture${on.size === 1 ? "" : "s"})`;
+    jobs.forEach((x, n) => { $("count" + n).textContent = `${x.pics.filter(p => on.has(p.id)).length} of ${x.pics.length}`; });
   },
   // check boxes on My jobs
   checked: new Set(),
@@ -1739,15 +1744,15 @@ ${body}</main></body></html>`;
         const { j } = x, holder = document.createElement("div"), photos = [];
         holder.innerHTML = x.list;
         const checks = [...holder.querySelectorAll(".tick")].map(t => { const small = t.querySelector("small"), word = small ? small.textContent : ""; if (small) small.remove(); return { done: t.classList.contains("done"), name: t.querySelector("span").textContent, word }; });
-        for (const p of x.pics.filter(p => on.has(p.id))) photos.push({ ...(await this.printable(p.blob, p.clean ? null : img => Math.min(img.height, p.area ? p.area.h : Math.floor(img.height / 1.12)))), name: nameOf(j, p.kind), when: fmt(p.takenAt), hash: p.hash || "" });
+        for (const p of x.pics.filter(p => on.has(p.id))) photos.push({ ...(await this.printable(p.blob, p.clean ? null : img => Math.min(img.height, p.area ? p.area.h : Math.floor(img.height / 1.12)))), name: nameOf(j, p.kind), when: fmt(p.takenAt), hash: p.hash || "", big: p.kind === "receipt" });
         const left = x.pics.length - photos.length;
-        const note = `Showing ${photos.length} of ${x.pics.length} pictures.${left ? ` The owner left out ${left}.` : ""}${x.videos ? ` ${x.videos} video${x.videos === 1 ? " is" : "s are"} on the owner's phone.` : ""} Every picture was taken with the camera inside the OwnFix app and stamped with the date and time from the phone. The fingerprint under each one was made when it was taken, and it changes if the picture file is changed.${j.restoredAt ? " This job was brought in from a backup, and every picture matched its fingerprint." : ""} Made ${fmt(Date.now())}. ownfixapp.com`;
-        out.push({ report: { title: j.title, thing: j.vehicle, date: fmtDate(j.closedAt), badge: x.badge, checks, lines: x.lines, note }, photos });
+        const note = `Showing ${photos.length} of ${x.pics.length} pictures.${left ? ` The owner left out ${left}.` : ""}${x.videos ? ` ${x.videos} video${x.videos === 1 ? " is" : "s are"} on the owner's phone.` : ""} Every picture was taken with the camera inside the OwnFix app and stamped with the date and time from the phone. The fingerprint for each one was made when it was taken, and it changes if the picture file is changed.${j.restoredAt ? " This job was brought in from a backup, and every picture matched its fingerprint." : ""}`;
+        out.push({ report: { title: j.title, thing: j.vehicle, number: x.number, made: fmtDate(Date.now()), date: fmtDate(j.closedAt), glance: x.glance.map(([a, b]) => [a, a === "Pictures" ? `${photos.length} of ${x.pics.length}` : b]), details: x.lines, checks, notes: j.notes || "", note }, photos });
         const folder = jobs.length > 1 ? `${n + 1} ${clean(j.title)}` : "Pictures";
         photos.forEach((p, i) => files.push({ name: `${folder}/${String(i + 1).padStart(2, "0")} ${clean(p.name)}.jpg`, data: p.jpeg }));
       }
       const things = [...new Set(jobs.map(x => x.j.vehicle))];
-      doc = P.pdf(out, logo, jobs.length > 1 ? { title: "OwnFix Report", thing: `${things.join(", ")}: ${jobs.length} jobs` } : null);
+      doc = P.pdf(out, logo, jobs.length > 1 ? { title: "OwnFix Report", thing: `${things.join(", ")}: ${jobs.length} jobs`, number: C.reportNo(jobs.map(x => x.j.id).join()), made: fmtDate(Date.now()) } : null);
       base = jobs.length > 1 ? `${clean(`OwnFix ${things.length === 1 ? things[0] : "report"}`)} ${jobs.length} jobs ${day(Date.now())}` : `${clean(`OwnFix ${jobs[0].j.title}`)} ${day(jobs[0].j.closedAt)}`;
       box = P.zip([{ name: base + ".pdf", data: doc }, ...files]);
     } catch (e) { unbusy(); await pop({ title: "That didn't work", text: "Close OwnFix, open it again and try once more. Your jobs are still saved." }); return; }
@@ -1755,12 +1760,15 @@ ${body}</main></body></html>`;
     const pdfFile = new File([doc], base + ".pdf", { type: "application/pdf" }), mb = n => n < 1048576 ? "under 1 MB" : `about ${Math.round(n / 1048576)} MB`;
     const save = file => { const a = document.createElement("a"); a.href = this.url(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); };
     const saved = (what, name) => pop({ title: `${what} saved`, text: `It's in your phone's <b>Downloads</b>:<br><b>${esc(name)}</b>` });
+    // Print goes right to the phone's own print and send list. Saving comes after.
+    const print = async () => { if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) { try { await navigator.share({ files: [pdfFile], title: base }); return true; } catch (e) { return e.name === "AbortError"; } } return false; };
+    let shown = await print();
     while (true) {
-      const r = await pop({ title: "Your PDF is ready", text: `<b>${esc(base)}.pdf</b><br>${mb(doc.length)}, one picture to a page.<br><br>The zip has the PDF and every picture by itself (${mb(box.length)}).`,
-        buttons: [{ text: "Print or send the PDF", cls: "gold", value: "pdf" }, { text: "Save the PDF on my phone", cls: "navy", value: "keep" }, { text: "Save the zip on my phone", cls: "navy", value: "zip" }, { text: "Done", cls: "ghost", value: "" }] });
+      const r = await pop({ title: shown ? "Anything else?" : "Your report is ready", text: `The zip has the PDF and every picture by itself (${mb(box.length)}).`,
+        buttons: [{ text: shown ? "Print again" : "Print", cls: "gold", value: "pdf" }, { text: "Save the PDF", cls: "navy", value: "keep" }, { text: "Save the zip", cls: "navy", value: "zip" }, { text: "Done", cls: "ghost", value: "" }] });
       if (!r.value) return;
       if (r.value === "zip") { save(new File([box], base + ".zip", { type: "application/zip" })); await saved("Zip", base + ".zip"); continue; }
-      if (r.value === "pdf" && navigator.canShare && navigator.canShare({ files: [pdfFile] })) { try { await navigator.share({ files: [pdfFile], title: base }); continue; } catch (e) { if (e.name === "AbortError") continue; } }
+      if (r.value === "pdf" && await print()) { shown = true; continue; }
       save(pdfFile); await saved("PDF", base + ".pdf");
     }
   },
