@@ -913,9 +913,10 @@ function placeInfo(j, photos) {
 }
 // 12/26 (Tom): the facts of the job with a check mark by each one: when, how long, where, then the photos
 function confirmed(j, s, photos, span) {
-  const at = placeInfo(j, photos);
+  const at = placeInfo(j, photos), time = j.closedAt ? J.timeCheck(j.title, J.workSpan(photos.concat(j.away || []))) : null;
   return tick(true, `Started ${fmt(j.startedAt)}`)
-    + (j.closedAt ? tick(true, `Finished ${fmt(j.closedAt)}`, [span && `${span} from the before to the after photos`, s.days > 1 && `${s.days} days`].filter(Boolean).join(", ")) : tick(false, "Finished", "Not finished yet", `App.finish('${j.id}')`))
+    + (j.closedAt ? tick(true, `Finished ${fmt(j.closedAt)}`, [span && !time && `${span} from the before to the after photos`, s.days > 1 && `${s.days} days`].filter(Boolean).join(", ")) : tick(false, "Finished", "Not finished yet", `App.finish('${j.id}')`))
+    + (time ? tick(time.ok, "Enough time to do the job", `${span} from the before to the after photos.${time.ok ? "" : ` We'd expect at least ${time.least} min.`}`) : "")
     + (at ? tick(at.ok, at.place, at.word) : "") + doneList(j, s);
 }
 function doneList(j, s) {
@@ -1896,7 +1897,8 @@ ${body}</main></body></html>`;
       if (!(await ask("Ending odometer", low ? `The ending miles are lower than the start (${miles(j.startMiles)}). Take that photo again.` : "Last one: a photo of the odometer now.", "Open camera")).value) return this.job(id);
       if (!(await takeEnd(j, low))) return this.job(id);
     }
-    if (!(await ask("Finish this job?", `The record locks. After this, the photos and ${j.gear ? "numbers" : "miles"} can't be changed.`, "Finish and lock it")).value) return this.job(id);
+    const span = J.workSpan((await DB.photosFor(id)).concat(j.away || [])), time = J.timeCheck(j.title, span);
+    if (!(await ask("Finish this job?", `${time && !time.ok ? `That was quick: ${J.spanText(span)} from the before to the after photos. We'd expect at least ${time.least} min, so that box won't be checked.<br><br>` : ""}The record locks. After this, the photos and ${j.gear ? "numbers" : "miles"} can't be changed.`, "Finish and lock it")).value) return this.job(id);
     j.ver = 6;
     j.closedAt = Date.now();
     await DB.put("jobs", j);

@@ -202,3 +202,12 @@ test("picking a job opens the job card, never the camera, and the work photos wa
   return Promise.all([run(["odo_start", "before", "after"], "after"), run(["before", "after"], "during"), run(["after"], "after"), run(["odo_start", "before"], "before"), run(["after"], "odo_end", {})])
     .then(got => assert.deepEqual(got, ["odo_start", "before", "", "", "odo_start"]));
 });
+
+test("the record says if there was enough time to do the job, and never judges one it doesn't know (Tom 12/26)", () => {
+  const T = require("../joblist.js"), min = n => n * 60000;
+  assert.equal(T.timeCheck("Engine air filter", min(4)).ok, true, "an air filter in under 5 minutes is fine");
+  assert.equal(T.timeCheck("Front brake pads and rotors", min(3)).ok, false); assert.equal(T.timeCheck("Oil and filter change, plus wipers", min(40)).ok, true);
+  assert.equal(T.timeCheck("Kitchen counters", min(1)), null); assert.equal(T.timeCheck("Oil and filter change", null), null);
+  assert.equal(T.timeCheck("Spark plugs", min(3)).least, 10); assert.equal(T.timeCheck("Spark plug", min(3)).least, 1);
+  const all = T.ALL.concat(T.GEAR_ALL, T.HOUSE_ALL).map(x => x.title); for (const k of Object.keys(T.LEAST)) assert.ok(all.includes(k), k);
+});

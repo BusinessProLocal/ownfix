@@ -126,12 +126,29 @@
     const days = Math.floor(min / 1440), hours = Math.round((min % 1440) / 60);
     return `${days} day${days > 1 ? "s" : ""}${hours ? ` ${hours} hr` : ""}`;
   }
+  // 12/26 (Tom): was there enough time between the before and after photos to do the job? These are the fewest minutes a good
+  // hand could do it in, on the low side on purpose, so an honest fast job never gets called out. Not on the list = no opinion.
+  const LEAST = {
+    "Oil and filter change": 10, "Transmission fluid change": 20, "Differential fluid change": 10, "Transfer case fluid change": 10, "Coolant flush": 20, "Brake fluid flush": 15, "Power steering fluid change": 5,
+    "Front brake pads and rotors": 25, "Rear brake pads and rotors": 25, "Brake caliper replacement": 20, "Brake line replacement": 20,
+    "Spark plugs": 10, "Ignition coils": 5, "Engine air filter": 1, "Serpentine belt": 5, "Timing belt and water pump": 90, "Thermostat": 15, "Radiator replacement": 40, "Valve cover gasket": 25, "Oxygen sensor": 5,
+    "Battery replacement": 4, "Alternator replacement": 20, "Starter replacement": 20, "Headlight or bulb replacement": 1,
+    "Tire rotation": 10, "Shocks or struts": 30, "Ball joint": 30, "Tie rod end": 15, "Wheel bearing or hub": 30, "CV axle": 30, "Sway bar links": 10,
+    "Exhaust or muffler": 15, "Rust repair": 30, "Cabin air filter": 1, "Wiper blades": 1, "Window regulator": 25,
+    "Engine oil and filter": 8, "Spark plug": 1, "Air filter": 1, "Fuel filter": 2, "Carburetor cleaning": 15, "Hydraulic fluid and filter": 15, "Coolant": 15,
+    "Blades sharpened or replaced": 8, "Belt replacement": 8, "Grease fittings": 2, "Bearings or bushings": 20, "Hydraulic hose": 8, "Tires, wheels or tracks": 10, "Battery": 3, "Starter or solenoid": 10,
+    "Furnace or AC filter": 1, "Furnace or boiler service": 20, "Water heater flush": 15, "Dryer vent cleaning": 8, "Well or water filter": 3, "Gutter cleaning": 15, "Paint or stain": 20
+  };
+  function timeCheck(title, ms) { // null = nothing to say about it
+    const t = clean(title), hit = Object.keys(LEAST).filter(k => t === clean(k) || t.startsWith(clean(k) + " ")).sort((a, b) => b.length - a.length)[0];
+    return hit && ms > 0 ? { ok: ms >= LEAST[hit] * 60000, least: LEAST[hit] } : null;
+  }
   // Front-screen gauge: how far along to the next mark (5, 10, 25, 50, 100...)
   function gaugeFill(n) {
     const next = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000].find(x => n < x) || n || 1;
     return Math.max(0, Math.min(1, n / next));
   }
-  const api = { LIST, ALL, GEAR, GEAR_ALL, HOUSE, HOUSE_ALL, search, toolsFor, workSpan, spanText, gaugeFill, clean };
+  const api = { LIST, ALL, GEAR, GEAR_ALL, HOUSE, HOUSE_ALL, search, toolsFor, workSpan, spanText, timeCheck, LEAST, gaugeFill, clean };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.TWJobs = api;
 })(typeof self !== "undefined" ? self : this);
