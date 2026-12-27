@@ -714,12 +714,44 @@ async function milesWithCheck(job, kind, title, floor, floorWhy) {
   }
 }
 
+// 12/26 (Tom): nobody should have to type a VIN. The barcode on the door sticker is the surest, then the letters themselves.
+// sure = the VIN's own check digit works out, so every character was read right.
+async function barcodeVin(blob) {
+  try {
+    if (!("BarcodeDetector" in window)) return "";
+    const can = await BarcodeDetector.getSupportedFormats(), formats = ["code_39", "code_128", "data_matrix", "qr_code"].filter(f => can.includes(f));
+    if (!formats.length) return "";
+    const img = await createImageBitmap(blob), codes = await Promise.race([new BarcodeDetector({ formats }).detect(img), new Promise(d => setTimeout(() => d([]), 5000))]);
+    return codes.flatMap(c => C.findVins(c.rawValue)).find(C.vinCheckDigitOk) || "";
+  } catch (e) { return ""; }
+}
+async function readVin(photo) {
+  const bar = await barcodeVin(photo.blob || photo);
+  if (bar) return { vin: bar, sure: true, ran: true };
+  const o = await OCR.read(photo, VIN_CHARS, t => C.findVins(t).some(C.vinCheckDigitOk)), vin = (o.ok ? C.findVins(o.text) : [])[0] || "";
+  return { vin, sure: !!vin && C.vinCheckDigitOk(vin), ran: o.ok };
+}
+const bigVin = vin => `<b style="display:block;font-size:21px;letter-spacing:1px;overflow-wrap:anywhere;margin:8px 0">${esc(vin)}</b>`;
+// Typing it is the last resort. Returns the VIN, or "" if they back out.
+async function typeVin(vin, text, skip) {
+  while (true) {
+    const r = await pop({ title: "Type the VIN", text, input: { placeholder: "VIN", value: vin }, buttons: [{ text: "Save the VIN", cls: "gold", value: true }, { text: skip, cls: "ghost", value: false }] });
+    if (!r.value) return "";
+    vin = r.input.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!vin) continue;
+    if (C.vinCheckDigitOk(vin)) return vin;
+    const sure = await pop({ title: "Check the VIN", text: `${esc(vin)} doesn't look like a valid VIN (${vin.length} characters). VINs never use I, O or Q.`,
+      buttons: [{ text: "Fix it", cls: "gold", value: false }, { text: "It's right, keep it", cls: "ghost", value: true }] });
+    if (sure.value) return vin;
+  }
+}
 // VIN plate photo checked against the VIN on file. Returns verified | unread | notverified.
 async function vinWithCheck(job) {
   const check = (t, ok) => job.gear ? C.serialCheck(t, job.vin, ok) : C.vinCheck(t, job.vin, ok), word = job.gear ? "serial number" : "VIN";
   while (true) {
     busy(`Reading the ${word} photo…`);
     const photo = await latestPhoto(job, "vin");
+    if (photo && !job.gear && job.vin && await barcodeVin(photo.blob) === job.vin) { unbusy(); return "verified"; }
     const o = photo ? await OCR.read(photo, VIN_CHARS, t => check(t, true).result === "match") : { ok: false, text: "" };
     unbusy();
     const c = check(o.text, o.ok);
@@ -738,15 +770,18 @@ async function vinWithCheck(job) {
 }
 
 // 12/26 (Tom): the number on a mower, tractor or machine. It's kept with the machine, so nobody types it twice.
+async function setSerial(job, vin) {
+  const mine = cars().findIndex(c => c && c.gear && C.sameCar({ vehicle: job.vehicle, vin: job.vin }, c));
+  job.vin = vin; delete job.noVin; await DB.put("jobs", job);
+  if (mine >= 0) { const { noVin, ...c } = cars()[mine]; setCar(mine, { ...c, vin }); Sync.touched(); }
+}
 async function typeSerial(job, guess, text) {
   while (true) {
     const r = await pop({ title: "Serial number", text, input: { placeholder: "Serial number", value: guess || "" }, buttons: [{ text: "Save the number", cls: "gold", value: true }, { text: "Not now", cls: "ghost", value: false }] });
     if (!r.value) return false;
     const vin = r.input.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 30);
     if (!vin) continue;
-    const mine = cars().findIndex(c => c && c.gear && C.sameCar({ vehicle: job.vehicle, vin: job.vin }, c));
-    job.vin = vin; delete job.noVin; await DB.put("jobs", job);
-    if (mine >= 0) { const { noVin, ...c } = cars()[mine]; setCar(mine, { ...c, vin }); Sync.touched(); }
+    await setSerial(job, vin);
     return true;
   }
 }
@@ -765,31 +800,39 @@ async function takeVin(job) {
   const waiting = !job.vinCheck && await latestPhoto(job, "vin"); // the photo's there, it just never got matched
   if (!waiting && !(await retake(job, "vin"))) return false;
   job.vinCheck = null; await DB.put("jobs", job); // the old check was for the old photo
-  if (!job.vin && job.gear) {
+  while (!job.vin && job.gear) { // a serial number has nothing in it to check itself by, so they look at it and say yes
     busy("Reading the number…");
-    const o = await OCR.read(await latestPhoto(job, "vin"), VIN_CHARS + "/-.: ", t => !!C.findSerial(t));
+    const photo = await latestPhoto(job, "vin"), o = await OCR.read(photo, VIN_CHARS + "/-.: ", t => !!C.findSerial(t));
     unbusy();
-    const guess = o.ok ? C.findSerial(o.text) : "";
-    if (!(await typeSerial(job, guess, guess ? "This is what we read off your photo. Make sure it's the serial number, not the model." : "We couldn't read it off the photo. Type it just like it is on the sticker."))) return false;
+    const guess = (o.ok ? C.findSerial(o.text) : "") || "", near = await closeUp(photo);
+    const r = guess
+      ? await pop({ title: "Is this the serial number?", text: `We read it off your photo. Make sure it isn't the model number.${bigVin(guess)}${near}`, buttons: [{ text: "Yes, that's it", cls: "gold", value: "yes" }, { text: "Fix it", cls: "ghost", value: "type" }, { text: "Take the photo again", cls: "ghost", value: "retake" }, { text: "Not now", cls: "ghost", value: "" }] })
+      : await pop({ title: "We couldn't read the number", text: `${o.ok ? "Get close or pinch to zoom until the number fills the box, turn the light on if it's dark, and hold still." : "The reader needs signal the first time."}${near}`, buttons: [{ text: "Take the photo again", cls: "gold", value: "retake" }, { text: "Type it in", cls: "ghost", value: "type" }, { text: "Not now", cls: "ghost", value: "" }] });
+    if (!r.value) return false;
+    if (r.value === "yes") await setSerial(job, guess);
+    else if (r.value === "retake") await retake(job, "vin");
+    else await typeSerial(job, guess, "Type it just like it is on the sticker.");
   }
   if (!job.vin) {
-    busy("Reading the VIN…");
-    const o = await OCR.read(await latestPhoto(job, "vin"), VIN_CHARS, t => C.findVins(t).length > 0);
-    unbusy();
-    let vin = (o.ok ? C.findVins(o.text) : [])[0] || "", text = vin ? "This is what we read off your photo. Make sure it's right." : "We couldn't read it off the photo. Type the 17 letters and numbers from the sticker.";
-    while (true) {
-      const r = await pop({ title: "Your VIN", text, input: { placeholder: "VIN", value: vin }, buttons: [{ text: "Save the VIN", cls: "gold", value: true }, { text: "Not now", cls: "ghost", value: false }] });
+    let vin = "", read = false;
+    while (!vin) {
+      busy("Reading the VIN…");
+      const photo = await latestPhoto(job, "vin"), got = await readVin(photo);
+      unbusy();
+      const near = await closeUp(photo);
+      const r = got.sure
+        ? await pop({ title: "Is this your VIN?", text: `We read it off your photo.${bigVin(got.vin)}${near}`, buttons: [{ text: "Yes, that's it", cls: "gold", value: "yes" }, { text: "Take the photo again", cls: "ghost", value: "retake" }, { text: "Not now", cls: "ghost", value: "" }] })
+        : await pop({ title: "We couldn't read the VIN", text: `${got.ran ? "Get close or pinch to zoom until the VIN fills the box, turn the light on if it's dark, and hold still." : "The reader needs signal the first time."}${near}`, buttons: [{ text: "Take the photo again", cls: "gold", value: "retake" }, { text: "Type it in", cls: "ghost", value: "type" }, { text: "Not now", cls: "ghost", value: "" }] });
       if (!r.value) return false;
-      vin = r.input.toUpperCase().replace(/[^A-Z0-9]/g, "");
-      if (!vin) continue;
-      if (C.vinCheckDigitOk(vin)) break;
-      const sure = await pop({ title: "Check the VIN", text: `${esc(vin)} doesn't look like a valid VIN (${vin.length} characters). VINs never use I, O or Q.`,
-        buttons: [{ text: "Fix it", cls: "gold", value: false }, { text: "It's right, keep it", cls: "ghost", value: true }] });
-      if (sure.value) break;
+      if (r.value === "yes") { vin = got.vin; read = true; }
+      else if (r.value === "retake") await retake(job, "vin");
+      else vin = await typeVin(got.vin, "The 17 letters and numbers from the sticker.", "Go back");
     }
     job.vin = vin;
     if (mine >= 0 && !cars().some(c => c && c.vin === vin)) { setCar(mine, { ...cars()[mine], vin }); Sync.touched(); } // so nobody types it twice
+    if (read) job.vinCheck = "verified"; // the app read this VIN off this photo
     await DB.put("jobs", job);
+    if (read) return true;
   }
   job.vinCheck = await vinWithCheck(job);
   await DB.put("jobs", job);
@@ -1215,25 +1258,30 @@ const App = {
       if (what.value !== "car") return this.editGear(n, { ...v, any: what.value === "any" }, other);
     } else if (v.gear) return this.editGear(n, v, other);
     let vin = v.vin || "", name = v.name || "";
-    const how = await pop({ title: second ? "Second vehicle" : "Vehicle", text: "Scan the VIN (driver's door sticker, or the frame by the handlebars on a motorcycle) and we'll fill in the vehicle. Or type it in.<br><br>A scanned VIN goes to the U.S. government's free vehicle lookup to get the year, make and model.",
-      buttons: [{ text: "Scan VIN with camera", cls: "gold", value: "scan" }, { text: "Type it in", cls: "ghost", value: "type" }, ...(v.name && other ? [{ text: "Take this vehicle off", cls: "danger", value: "off" }] : []), { text: "Cancel", cls: "ghost", value: false }] });
+    const how = await pop({ title: second ? "Second vehicle" : "Vehicle", text: "Take a picture of the VIN and we'll fill in everything. It's on the driver's door sticker, or the frame by the handlebars on a motorcycle.<br><br>A scanned VIN goes to the U.S. government's free vehicle lookup to get the year, make and model.",
+      buttons: [{ text: "Take a picture of the VIN", cls: "gold", value: "scan" }, { text: "Type it in", cls: "ghost", value: "type" }, ...(v.name && other ? [{ text: "Take this vehicle off", cls: "danger", value: "off" }] : []), { text: "Cancel", cls: "ghost", value: false }] });
     if (!how.value) return;
     if (how.value === "off") return this.dropCar(n);
     if (how.value === "scan") {
-      const blob = await Cam.grab("VIN sticker");
-      if (blob) {
+      while (true) {
+        const blob = await Cam.grab("VIN sticker");
+        if (!blob) return;
         busy("Reading the VIN…");
-        const o = await OCR.read(blob, VIN_CHARS);
-        const found = o.ok ? C.findVins(o.text) : [];
-        if (found.length) { vin = found[0]; const d = await decodeVin(vin); if (d) name = d; }
+        const got = await readVin(blob), same = v.name && (!v.vin || v.vin === got.vin), found = got.sure ? (same ? v.name : await decodeVin(got.vin)) : "";
         unbusy();
-        if (!found.length) await pop({ title: "Couldn't read a VIN", text: o.ok ? "Type it in instead. It's on the driver's door sticker or the dash by the windshield." : "The reader needs signal the first time. Type it in instead." });
+        const r = got.sure
+          ? await pop({ title: found ? "Is this it?" : "Is this your VIN?", text: `${found ? `<b style="font-size:21px">${esc(found)}</b>` : "We read it off your picture."}${bigVin(got.vin)}`, buttons: [{ text: "Yes, that's it", cls: "gold", value: "yes" }, { text: "Take the picture again", cls: "ghost", value: "again" }, { text: "Cancel", cls: "ghost", value: "" }] })
+          : await pop({ title: "We couldn't read the VIN", text: got.ran ? "Get close or pinch to zoom until the VIN fills the screen, turn the light on if it's dark, and hold still." : "The reader needs signal the first time.", buttons: [{ text: "Take the picture again", cls: "gold", value: "again" }, { text: "Type it in", cls: "ghost", value: "type" }, { text: "Cancel", cls: "ghost", value: "" }] });
+        if (!r.value) return;
+        if (r.value === "again") continue;
+        if (r.value === "yes") { vin = got.vin; if (found) return this.saveCar(n, v, other, { name: found, vin }); name = ""; how.read = true; }
+        break;
       }
     }
     const a = await pop({ title: "Vehicle", text: "Year, make and model", input: { placeholder: "2020 Acura MDX Sport Hybrid", value: name },
       buttons: [{ text: "Next", cls: "gold", value: true }, { text: "Cancel", cls: "ghost", value: false }] });
     if (!a.value || !a.input) return;
-    while (true) {
+    while (!how.read) {
       const b = await pop({ title: "VIN", text: "17 letters and numbers. It locks every job to this vehicle.", input: { placeholder: "VIN", value: vin },
         buttons: [{ text: "Save", cls: "gold", value: true }, { text: "Skip for now", cls: "ghost", value: "skip" }] });
       if (b.value === "skip") { vin = v.vin || ""; break; } // the job asks for it
@@ -1243,10 +1291,12 @@ const App = {
         buttons: [{ text: "Fix it", cls: "gold", value: false }, { text: "It's right, keep it", cls: "ghost", value: true }] });
       if (r.value) break;
     }
-    const next = { name: a.input, vin };
+    return this.saveCar(n, v, other, { name: a.input, vin });
+  },
+  async saveCar(n, v, other, next) {
     if (other && C.keyOf(other) === C.keyOf(next)) { await pop({ title: "You already have that one", text: `${esc(other.name)} is already on this phone.` }); return; }
     // a different vehicle doesn't keep the old one's picture (fixing the name or adding the VIN does)
-    if (v.name && v.name !== next.name && (v.vin || "") !== vin) await DB.del("photos", CAR_PHOTOS[n]);
+    if (v.name && v.name !== next.name && (v.vin || "") !== next.vin) await DB.del("photos", CAR_PHOTOS[n]);
     setCar(n, next); Sync.touched();
     this.pickCar(n);
   },

@@ -222,3 +222,9 @@ test("odometer goes green: a few bright numbers on a black dash, even a little s
   assert.ok(C.readable(word("112348", 90), "miles")); assert.ok(!C.readable(word("112348", 30), "miles")); assert.ok(!C.readable(word("72", 95), "miles")); assert.ok(!C.readable(null, "miles"));
   assert.ok(C.readable(word("5J8YD7H50", 80), "vin")); assert.ok(!C.readable(word("ACURA", 95), "vin"));
 });
+
+test("nobody has to type a VIN: it's read off the picture, and only a VIN whose check digit works is trusted (Tom 12/26)", () => {
+  const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8");
+  assert.match(app, /findVins\(t\)\.some\(C\.vinCheckDigitOk\)/); assert.match(app, /got\.sure\s+\? await pop/); assert.match(app, /"code_39"/);
+  assert.ok(C.vinCheckDigitOk(C.findVins("I1M8GDM9AXKP042788")[0]), "door sticker barcodes start with an extra I");
+});
