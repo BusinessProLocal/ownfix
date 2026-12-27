@@ -106,8 +106,8 @@ test("odometer: a later look that skips the first digit can't pass a wrong numbe
 });
 test("the camera shows an aiming box for the miles and the VIN, and the reader looks inside it (12/24)", () => {
   const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8");
-  assert.match(app, /odo_start: "Put the miles in this box", odo_end: "Put the miles in this box", vin: "Put the VIN in this box"/);
-  assert.match(app, /await this\.zoomIn\(blob, area, wide, crisp\)/);
+  assert.match(app, /odo_start: "Put the miles in this box", odo_end: "Put the miles in this box"/); // 12/26 (Tom): no box for the VIN, the whole screen
+  assert.match(app, /await this\.zoomIn\(blob, area, wide, crisp, whole, turn\)/);
 });
 
 test("every job needs the VIN and a receipt or 'No parts bought'; jobs finished before keep their old rules (Tom 12/25)", () => {
@@ -225,12 +225,21 @@ test("odometer goes green: a few bright numbers on a black dash, even a little s
 
 test("nobody has to type a VIN: it's read off the picture, and only a VIN whose check digit works is trusted (Tom 12/26)", () => {
   const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8");
-  assert.match(app, /findVins\(t\)\.some\(C\.vinCheckDigitOk\)/); assert.match(app, /got\.sure\s+\? await pop/); assert.match(app, /"code_39"/);
-  assert.ok(C.vinCheckDigitOk(C.findVins("I1M8GDM9AXKP042788")[0]), "door sticker barcodes start with an extra I");
+  assert.match(app, /!!C\.bestVin\(t\)/); assert.match(app, /got\.sure\s+\? await pop/); assert.match(app, /"code_39"/);
+  assert.equal(C.bestVin("I1M8GDM9AXKP042788"), "1M8GDM9AXKP042788", "door sticker barcodes start with an extra I");
 });
 
 test("Retake on the VIN always opens the camera, and a new version isn't held back by the phone (Tom 12/26)", () => {
   const read = f => require("node:fs").readFileSync(require("node:path").join(__dirname, "..", f), "utf8"), app = read("app.js");
   assert.match(app, /else await takeVin\(j, true\)/); assert.match(app, /const waiting = !again &&/); assert.doesNotMatch(app, /Enter<br>the VIN/);
   assert.match(read("sw.js"), /mode === "navigate" \? fetch\(e\.request, \{ cache: "no-cache" \}\)/);
+});
+
+test("Tom's real MDX sticker: two L's stay L's, and a piece of the wrong thing is never offered as the VIN (12/26)", () => {
+  const vin = "5J8YD7H52LL001543";
+  for (const seen of [`VIN.: ${vin} TYPE: MPV`, `VIN${vin}TYPEMPV E`, `VEN ${vin}TYPEMPV`, `I${vin}`, vin, "V.I.N. 5J8YD7H52 LL001543"]) assert.equal(C.bestVin(seen), vin);
+  for (const junk of ["H52L1001543PEMPVB", "VIN 5J8YD7H52L1001543 TYPE MPV B", "GAWRF 1350KG 2976 1852455", ""]) assert.equal(C.bestVin(junk), "");
+  assert.equal(C.bestVin("VIN 1M8GDM9AXKPO42788"), "1M8GDM9AXKP042788"); assert.equal(C.bestVin("VIN 1M8GDM9AXKP0427BB"), "1M8GDM9AXKP042788");
+  assert.equal(C.vinCheck(`VIN${vin}TYPEMPV`, vin, true).result, "match");
+  const html = require("node:fs").readFileSync(require("node:path").join(__dirname, "../index.html"), "utf8"); assert.doesNotMatch(html, /\n  \.bar \{/, "the camera has a .bar too");
 });

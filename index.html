@@ -136,7 +136,7 @@
   .jobdo { display:flex; align-items:center; gap:10px; padding:4px 10px 10px; } .jobdo .btn { margin:0; width:120px; flex:none; padding:12px; }
   .jobdo label { flex:1; display:flex; align-items:center; gap:10px; min-height:44px; font-size:15px; cursor:pointer; } .jobdo input { position:absolute; opacity:0; width:1px; height:1px; }
   .jobdo i { flex:none; width:26px; height:26px; display:grid; place-items:center; border:1.5px solid var(--text); border-radius:3px; font:700 21px/1 Arial,sans-serif; } .jobdo input:checked + i::after { content:"\2713"; } .jobdo input:focus-visible + i { outline:3px solid #0055ff; }
-  .bar { position:sticky; bottom:0; padding:10px 0 calc(10px + env(safe-area-inset-bottom)); background:linear-gradient(transparent, var(--bg) 30%); } .bar .btn { margin:0; }
+  .stick { position:sticky; bottom:0; padding:10px 0 calc(10px + env(safe-area-inset-bottom)); background:linear-gradient(transparent, var(--bg) 30%); } .stick .btn { margin:0; }
   .paper { background:#fff; border:1px solid var(--line); padding:16px 14px; margin:0 0 16px; box-shadow:0 2px 10px rgba(0,21,60,.15); }
   .paper .phead { display:flex; justify-content:space-between; align-items:center; gap:10px; border-bottom:2px solid var(--text); padding-bottom:10px; margin:0 0 14px; } .paper .phead img { width:128px; } .paper .phead p { margin:0; text-align:right; font-size:12.5px; line-height:1.4; }
   .paper h2 { margin:0; text-align:left; font:700 24px/1.2 Arial,sans-serif; overflow-wrap:anywhere; } .paper .for { margin:3px 0 12px; text-align:left; color:var(--dim); }
@@ -224,11 +224,11 @@
 <div id="view"></div>
 <canvas id="canvas" style="display:none"></canvas>
 
-<script src="checks.js?v=14"></script>
+<script src="checks.js?v=15"></script>
 <script src="joblist.js?v=8"></script>
 <script src="backup.js?v=8"></script>
 <script src="sync.js?v=15"></script>
 <script src="package.js?v=3"></script>
-<script src="app.js?v=35"></script>
+<script src="app.js?v=36"></script>
 </body>
 </html>

@@ -91,6 +91,24 @@
     }
     return out.sort((a, b) => vinCheckDigitOk(b) - vinCheckDigitOk(a));
   }
+  // The one VIN on the sticker, or "" when it isn't certain. 12/26, Tom's MDX: the reader had 5J8YD7H52LL001543 right, then an L got
+  // turned into a 1 and a piece running into the next word passed the check digit by luck. So: every VIN ends in 4 numbers, never has
+  // U, Z or 0 for the year, an L stays an L, and what comes right after the letters VIN wins.
+  const vinOk = v => /^\d{0,2}[A-Z]/.test(v) && /^[1-9A-HJ-NPR-Z][A-HJ-NPR-Z0-9]{7}[0-9X][A-HJ-NPR-TV-Y1-9][A-HJ-NPR-Z0-9]{3}\d{4}$/.test(v) && vinCheckDigitOk(v);
+  function bestVin(ocrText) {
+    const tidy = t => t.replace(/[^A-Z0-9]/g, ""), fix = v => v.replace(/[OQ]/g, "0").replace(/I/g, "1");
+    const lines = String(ocrText || "").toUpperCase().split(/\n+/), named = [], alone = [];
+    for (const line of lines) {
+      const s = tidy(line), words = line.split(/[^A-Z0-9]+/).filter(Boolean);
+      for (const m of s.matchAll(/V[A-Z0-9]?N(?=([A-Z0-9]{17}))/g)) named.push(m[1]);
+      for (let i = 0; i < words.length; i++) for (let j = i + 1, w = ""; j <= Math.min(words.length, i + 2) && w.length < 18; j++) { w = words.slice(i, j).join(""); if (w.length === 17) alone.push(w); if (w.length === 18 && w[0] === "I") alone.push(w.slice(1)); }
+    }
+    const only = list => { const u = [...new Set(list.map(fix).filter(vinOk))]; return u.length === 1 ? u[0] : ""; };
+    // the last 4 have to be numbers, so a letter there is a number read wrong. Anything else that doesn't check out: no guessing
+    const tail = v => v.slice(0, 13) + fix(v.slice(13)).replace(/L/g, "1").replace(/S/g, "5").replace(/B/g, "8").replace(/G/g, "6").replace(/Z/g, "2");
+    if (named.length) return only(named) || only(named.map(tail)); // it says VIN right there, so nothing else on the sticker counts
+    return only(alone) || only(alone.map(tail));
+  }
   //  "match"    the VIN on file is in the photo
   //  "other"    a different VIN was read (another car?)
   //  "noread"   no VIN could be read
@@ -101,7 +119,9 @@
     const found = findVins(ocrText);
     const squashed = String(ocrText || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/O/g, "0").replace(/Q/g, "0");
     if (want && (found.includes(want) || squashed.includes(want) || (want.length === 17 && squashed.includes(want.slice(-8))))) return { result: "match", seen: [want] };
-    if (found.some(vinCheckDigitOk)) return { result: "other", seen: found.filter(vinCheckDigitOk).slice(0, 2) };
+    const other = bestVin(ocrText);
+    if (other && other === want) return { result: "match", seen: [want] };
+    if (other) return { result: "other", seen: [other] };
     return { result: "noread", seen: [] };
   }
 
@@ -258,7 +278,7 @@
 
   // a short number for a report. Same job, same number every time.
   function reportNo(id) { let h = 2166136261; for (const ch of String(id)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; return "OF-" + h.toString(36).toUpperCase().padStart(7, "0"); }
-  const api = { reportNo, sharpness, numbersSharp, readable, placeStamp, SHARP, HOUSE_SAFETY, AMAZON_TAG, SAFETY, GEAR_SAFETY, serialCheck, findSerial, needs, missingKinds, sameCar, grade, bigJump, odometerCheck, milesMatcher, lastKnownMiles, keyOf, vinCheckDigitOk, findVins, vinCheck, amazonLink, toolsUsedBefore };
+  const api = { reportNo, bestVin, sharpness, numbersSharp, readable, placeStamp, SHARP, HOUSE_SAFETY, AMAZON_TAG, SAFETY, GEAR_SAFETY, serialCheck, findSerial, needs, missingKinds, sameCar, grade, bigJump, odometerCheck, milesMatcher, lastKnownMiles, keyOf, vinCheckDigitOk, findVins, vinCheck, amazonLink, toolsUsedBefore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.TWChecks = api;
 })(typeof self !== "undefined" ? self : this);

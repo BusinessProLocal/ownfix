@@ -93,6 +93,7 @@ const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2
 
 // ---------------- pop-up ----------------
 function pop({ title, text, input, buttons }) {
+  unzoom();
   return new Promise(res => {
     const box = $("popBox");
     box.innerHTML =
@@ -173,14 +174,16 @@ const OCR = {
   },
   // 12/24, Tom's MDX: from farther back or a little blurry, the miles came out as nothing. This cuts out the part inside
   // the camera's box, makes it `wide` across, and with crisp brings the edges back.
-  async zoomIn(blob, area, wide, crisp) {
+  async zoomIn(blob, area, wide, crisp, whole, turn = 0) {
     const img = await createImageBitmap(blob), W = area ? area.w : img.width, H = area ? area.h : img.height;
-    const x = W * 0.1, y = H * 0.39, w = W * 0.8, h = H * 0.22, c = document.createElement("canvas");
+    const [x, y, w, h] = whole ? [0, H * 0.1, W, H * 0.8] : [W * 0.1, H * 0.39, W * 0.8, H * 0.22], c = document.createElement("canvas");
     c.width = wide; c.height = Math.round(h * wide / w);
     const g = c.getContext("2d", { willReadFrequently: true });
     g.imageSmoothingQuality = "high";
     if (!crisp || wide > 1000) g.filter = `blur(${crisp ? 1 : 1.5}px)`;
+    if (turn) { g.fillStyle = "#999"; g.fillRect(0, 0, c.width, c.height); g.translate(c.width / 2, c.height / 2); g.rotate(turn * Math.PI / 180); g.translate(-c.width / 2, -c.height / 2); } // the phone was held crooked
     g.drawImage(img, x, y, w, h, 0, 0, c.width, c.height);
+    g.setTransform(1, 0, 0, 1, 0, 0);
     g.filter = "none";
     const gray = (a, i) => (a[i] * 77 + a[i + 1] * 150 + a[i + 2] * 29) >> 8, clamp = v => Math.max(0, Math.min(255, v));
     const d = g.getImageData(0, 0, c.width, c.height), a = d.data, n = a.length / 4, Y = new Uint8ClampedArray(n), count = new Uint32Array(256);
@@ -199,7 +202,7 @@ const OCR = {
     return new Promise(done => c.toBlob(done, "image/png"));
   },
   // good(text) = this reading settles it. If not, it tries the sharpened picture before giving up.
-  async read(photoOrBlob, whitelist, good) {
+  async read(photoOrBlob, whitelist, good, whole) { // whole: no box on the camera, so look all over the photo
     const limit = (ms) => new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms));
     // No signal in the garage: don't keep everyone waiting on every photo. Try again after 5 minutes.
     if (!this.worker && Date.now() - this.failedAt < 300000) return { ok: false, text: "" };
@@ -216,9 +219,9 @@ const OCR = {
       let hit = await once("11", blob, area ? { rectangle: { left: 0, top: 0, width: area.w, height: area.h } } : {});
       if (!hit && good) {
         const stopAt = Date.now() + 15000;
-        for (const [mode, wide, crisp] of [["11", 800, true], ["6", 1200, true], ["11", 1600, false]]) {
+        for (const [mode, wide, crisp, turn] of whole ? [["11", 1600, true], ["11", 1600, false, 5], ["11", 1600, false, -5], ["11", 1600, false, 10], ["11", 1600, false, -10], ["6", 2200, true]] : [["11", 800, true], ["6", 1200, true], ["11", 1600, false]]) {
           if (hit || Date.now() > stopAt) break;
-          hit = await once(mode, await this.zoomIn(blob, area, wide, crisp));
+          hit = await once(mode, await this.zoomIn(blob, area, wide, crisp, whole, turn));
         }
         const clear = hit ? null : await this.sharpen(blob, area);
         for (const [mode, pic] of [["6", { plain: true }], ["11"], ["6"], ["11", { middle: true }]]) {
@@ -235,6 +238,12 @@ const DIGITS = "0123456789";
 const VIN_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
 // ---------------- camera (in-app only) ----------------
+// Pinching in the camera left the whole page zoomed in, and the pop-up ran off his screen (12/26). This puts it back.
+function unzoom() {
+  const v = document.querySelector('meta[name="viewport"]'), was = v.content;
+  if (!window.visualViewport || visualViewport.scale <= 1.01 || was.includes("maximum")) return;
+  v.content = was + ", maximum-scale=1"; setTimeout(() => { v.content = was; }, 300);
+}
 const Cam = {
   stream: null,
   async start(audio = false) {
@@ -489,7 +498,7 @@ const Cam = {
       let rec = null, chunks = [], startedAt = 0, timer = 0, saved = 0, finishing = false;
       const close = () => {
         cancelAnimationFrame(raf); clearInterval(timer);
-        $("cam").style.display = "none"; shut.classList.remove("rec", "on"); this.stop();
+        $("cam").style.display = "none"; unzoom(); shut.classList.remove("rec", "on"); this.stop();
         shut.onclick = done.onclick = $("camCancel").onclick = null;
         res(saved);
       };
@@ -544,7 +553,7 @@ const Cam = {
       $("camDone").style.opacity = ".4";
       $("cam").style.display = "flex"; this.watchFocus(true, false);
       const close = (b) => {
-        $("cam").style.display = "none"; this.stop();
+        $("cam").style.display = "none"; unzoom(); this.stop();
         $("shutter").onclick = $("video").onclick = $("camDone").onclick = $("camCancel").onclick = null;
         res(b);
       };
@@ -570,8 +579,8 @@ const Cam = {
       let taken = 0;
       const lbl = $("camLbl"), cnt = $("camCount"), done = $("camDone");
       lbl.textContent = nameOf(job, kind);
-      const aim = { odo_start: "Put the miles in this box", odo_end: "Put the miles in this box", vin: "Put the VIN in this box" }[job.any ? "" : kind]; // a house: the whole front, not just the number
-      $("camAim").style.display = aim ? "block" : "none"; $("camAimTxt").textContent = !aim ? "" : !job.gear ? aim : kind === "vin" ? "Put the serial number in this box" : "Put the hours in this box";
+      const aim = { odo_start: "Put the miles in this box", odo_end: "Put the miles in this box", vin: job.gear ? "Put the serial number in this box" : "" }[job.any ? "" : kind]; // a house: the whole front, not just the number
+      $("camAim").style.display = aim ? "block" : "none"; $("camAimTxt").textContent = !aim ? "" : !job.gear || kind === "vin" ? aim : "Put the hours in this box";
       this.findSpot(job);
       const upd = () => {
         cnt.textContent = taken ? `${taken} taken` : "Pinch to zoom, tap to take it";
@@ -580,7 +589,7 @@ const Cam = {
       upd();
       $("cam").style.display = "flex"; this.watchFocus(true, !aim ? "" : kind === "vin" ? "vin" : job.gear ? "hours" : "miles");
       const close = () => {
-        $("cam").style.display = "none"; this.stop();
+        $("cam").style.display = "none"; unzoom(); this.stop();
         $("shutter").onclick = $("video").onclick = $("camDone").onclick = $("camCancel").onclick = null;
         res(taken);
       };
@@ -658,12 +667,13 @@ async function askMiles(title, min, gear) {
 
 const settled = check => check === "verified" || check === "unread" || check === "photo";
 // The part of the photo that was inside the camera's box, big enough to read in a pop-up.
-async function closeUp(photo) {
+async function closeUp(photo, whole) { // whole: a VIN photo has no box, so show all of it
   try {
     const img = await createImageBitmap(photo.blob), W = photo.area ? photo.area.w : img.width, H = photo.area ? photo.area.h : img.height, c = document.createElement("canvas");
-    c.width = 900; c.height = Math.round(900 * (H * 0.36) / (W * 0.84));
-    c.getContext("2d").drawImage(img, W * 0.08, H * 0.32, W * 0.84, H * 0.36, 0, 0, c.width, c.height);
-    return `<img src="${c.toDataURL("image/jpeg", 0.9)}" alt="Your photo, up close" style="width:100%;border-radius:8px;margin-top:10px">`;
+    const [x, y, w, h] = whole ? [0, H * 0.1, W, H * 0.8] : [W * 0.08, H * 0.32, W * 0.84, H * 0.36];
+    c.width = 900; c.height = Math.round(900 * h / w);
+    c.getContext("2d").drawImage(img, x, y, w, h, 0, 0, c.width, c.height);
+    return `<img src="${c.toDataURL("image/jpeg", 0.9)}" alt="Your photo, up close" style="max-width:100%;max-height:42vh;border-radius:8px;margin-top:10px">`;
   } catch (e) { return ""; }
 }
 async function retake(job, kind) {
@@ -722,14 +732,14 @@ async function barcodeVin(blob) {
     const can = await BarcodeDetector.getSupportedFormats(), formats = ["code_39", "code_128", "data_matrix", "qr_code"].filter(f => can.includes(f));
     if (!formats.length) return "";
     const img = await createImageBitmap(blob), codes = await Promise.race([new BarcodeDetector({ formats }).detect(img), new Promise(d => setTimeout(() => d([]), 5000))]);
-    return codes.flatMap(c => C.findVins(c.rawValue)).find(C.vinCheckDigitOk) || "";
+    return codes.map(c => C.bestVin(c.rawValue)).find(Boolean) || "";
   } catch (e) { return ""; }
 }
 async function readVin(photo) {
   const bar = await barcodeVin(photo.blob || photo);
   if (bar) return { vin: bar, sure: true, ran: true };
-  const o = await OCR.read(photo, VIN_CHARS, t => C.findVins(t).some(C.vinCheckDigitOk)), vin = (o.ok ? C.findVins(o.text) : [])[0] || "";
-  return { vin, sure: !!vin && C.vinCheckDigitOk(vin), ran: o.ok };
+  const o = await OCR.read(photo, VIN_CHARS, t => !!C.bestVin(t), true), vin = o.ok ? C.bestVin(o.text) : "";
+  return { vin, sure: !!vin, ran: o.ok };
 }
 const bigVin = vin => `<b style="display:block;font-size:21px;letter-spacing:1px;overflow-wrap:anywhere;margin:8px 0">${esc(vin)}</b>`;
 // Typing it is the last resort. Returns the VIN, or "" if they back out.
@@ -752,7 +762,7 @@ async function vinWithCheck(job) {
     busy(`Reading the ${word} photo…`);
     const photo = await latestPhoto(job, "vin");
     if (photo && !job.gear && job.vin && await barcodeVin(photo.blob) === job.vin) { unbusy(); return "verified"; }
-    const o = photo ? await OCR.read(photo, VIN_CHARS, t => check(t, true).result === "match") : { ok: false, text: "" };
+    const o = photo ? await OCR.read(photo, VIN_CHARS, t => check(t, true).result === "match", !job.gear) : { ok: false, text: "" };
     unbusy();
     const c = check(o.text, o.ok);
     if (c.result === "match") return "verified";
@@ -760,7 +770,7 @@ async function vinWithCheck(job) {
     const r = c.result === "other"
       ? await pop({ title: "That VIN doesn't match", text: `The photo shows ${c.seen.map(esc).join(", ")}.<br>Your vehicle is ${esc(job.vin)}.`,
           buttons: [{ text: "Retake the photo", cls: "gold", value: "retake" }, { text: "Keep it (marked not verified)", cls: "ghost", value: "keep" }] })
-      : await pop({ title: `Couldn't read the ${word}`, text: `${job.gear ? `Can <b>you</b> read it in the photo? It should say<br><b>${esc(job.vin)}</b>` : "The app has to read your VIN, because a warranty company will check it. Get closer or zoom in, turn on the light if it's dark, and hold still."}${photo ? await closeUp(photo) : ""}`,
+      : await pop({ title: `Couldn't read the ${word}`, text: `${job.gear ? `Can <b>you</b> read it in the photo? It should say<br><b>${esc(job.vin)}</b>` : "The app has to read your VIN, because a warranty company will check it. Get closer or zoom in, turn on the light if it's dark, and hold still."}${photo ? await closeUp(photo, !job.gear) : ""}`,
           buttons: [...(job.gear ? [{ text: "Yes, I can read it", cls: "gold", value: "photo" }, { text: "No, retake the photo", cls: "ghost", value: "retake" }] : [{ text: "Retake the photo", cls: "gold", value: "retake" }]), ...(job.gear ? [{ text: "Fix the number", cls: "ghost", value: "fix" }] : []), { text: "Keep it (marked not verified)", cls: "ghost", value: "keep" }] });
     if (r.value === "retake") { await retake(job, "vin"); continue; }
     if (r.value === "photo") return "photo";
@@ -820,10 +830,10 @@ async function takeVin(job, again) {
       busy("Reading the VIN…");
       const photo = await latestPhoto(job, "vin"), got = await readVin(photo);
       unbusy();
-      const near = await closeUp(photo);
+      const near = await closeUp(photo, true);
       const r = got.sure
         ? await pop({ title: "Is this your VIN?", text: `We read it off your photo.${bigVin(got.vin)}${near}`, buttons: [{ text: "Yes, that's it", cls: "gold", value: "yes" }, { text: "Take the photo again", cls: "ghost", value: "retake" }, { text: "Not now", cls: "ghost", value: "" }] })
-        : await pop({ title: "We couldn't read the VIN", text: `${got.ran ? "Get close or pinch to zoom until the VIN fills the box, turn the light on if it's dark, and hold still." : "The reader needs signal the first time."}${near}`, buttons: [{ text: "Take the photo again", cls: "gold", value: "retake" }, { text: "Type it in", cls: "ghost", value: "type" }, { text: "Not now", cls: "ghost", value: "" }] });
+        : await pop({ title: "We couldn't read the VIN", text: `${got.ran ? "Get close or pinch to zoom until the VIN is easy to read, turn the light on if it's dark, and hold still." : "The reader needs signal the first time."}${near}`, buttons: [{ text: "Take the photo again", cls: "gold", value: "retake" }, { text: "Type it in", cls: "ghost", value: "type" }, { text: "Not now", cls: "ghost", value: "" }] });
       if (!r.value) return false;
       if (r.value === "yes") { vin = got.vin; read = true; }
       else if (r.value === "retake") await retake(job, "vin");
@@ -972,7 +982,7 @@ const App = {
     }
     const old = all.filter(j => !mine.some(c => C.sameCar(j, c)));
     if (old.length) { h += `<h2 class="head">Things you took off</h2>`; h += printAll(old); for (const j of old) h += await this.jobLine(j, true); }
-    $("main").innerHTML = h + `<div class="bar" id="jobBar" style="display:none"><button class="btn gold" onclick="App.printChecked()"></button></div>`;
+    $("main").innerHTML = h + `<div class="stick" id="jobBar" style="display:none"><button class="btn gold" onclick="App.printChecked()"></button></div>`;
     scrollTo(0, 0);
   },
 
@@ -1762,7 +1772,7 @@ ${body}</main></body></html>`;
         <h3>What was confirmed</h3><div class="ticks">${x.list}</div>
         ${x.j.notes ? `<h3>Notes</h3><p class="pl">${esc(x.j.notes)}</p>` : ""}
         <h3>Photos</h3><div class="picks">${x.pics.map(p => `<button type="button" class="pick" id="pick-${p.id}" role="checkbox" onclick="App.pickOne('${p.id}')"><img src="${this.url(p.blob)}" alt=""><i></i><span><b>${esc(nameOf(x.j, p.kind))}</b><br>${fmt(p.takenAt)}</span></button>`).join("")}</div></section>`).join("")}
-      <div class="bar"><button class="btn gold" id="makePack" onclick="App.makePack()">Print</button></div>`;
+      <div class="stick"><button class="btn gold" id="makePack" onclick="App.makePack()">Print</button></div>`;
     this.showPicks(); scrollTo(0, 0);
   },
   pickOne(pid) { const on = this.rep.on; if (on.has(pid)) on.delete(pid); else on.add(pid); this.showPicks(); },
