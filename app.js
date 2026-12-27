@@ -987,9 +987,9 @@ const App = {
     scrollTo(0, 0);
   },
 
-  back() { return this.screen === "report" ? this.jobs() : this.home(); }, // from a report, back to My jobs
+  back() { return this.screen === "report" ? this.jobs() : this.screen === "pick" ? this.startNew() : this.home(); }, // from a report, back to My jobs
   async home() {
-    this.go("home");
+    this.go("home"); this.then = false;
     const v = vehicle();
     const every = (await DB.all("jobs")).sort((a, b) => b.startedAt - a.startedAt);
     // 12/26 (Tom): pick the house and it's only the house. Every job is under See all my jobs.
@@ -1007,7 +1007,7 @@ const App = {
         <div class="carname">${esc(v.name)}</div>
         <div class="carsub">${at != null ? (v.gear ? hours(at) : miles(at).replace(" mi", " miles")) + " &middot;" : ""}<button class="link" onclick="App.editVehicle()">Change</button></div></div>
         ${both ? "" : `<button class="link addcar" onclick="App.editVehicle(true)">+ Add something else you fix</button>`}
-        ${going ? `<button class="btn gold go" onclick="App.job('${going.id}')">Keep going<small>${esc(going.title)}</small></button><button class="btn ghost" onclick="App.newJob()">Start a different job</button>` : `<button class="btn gold go" onclick="App.newJob()">Start a new job</button>`}
+        ${going ? `<button class="btn gold go" onclick="App.job('${going.id}')">Keep going<small>${esc(going.title)}</small></button><button class="btn ghost" onclick="App.startNew()">Start a different job</button>` : `<button class="btn gold go" onclick="App.startNew()">Start a new job</button>`}
         ${every.length ? `<button class="btn navy" onclick="App.jobs()">See all my jobs</button>` : ""}`;
     } else h += `<div class="card"><h2>What do you fix?</h2><p class="note">Your car, truck, motorcycle, mower, tractor, equipment, even your house. Add it first.</p><button class="btn gold" onclick="App.editVehicle()">Add it</button></div>`;
     if (jobs.length) {
@@ -1261,16 +1261,17 @@ const App = {
 
   async install() { if (!deferredInstall) return; deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; this.home(); },
 
-  pickCar(n) { localStorage.setItem("tw_car", String(n)); this.home(); },
-  async editVehicle(second) {
+  pickCar(n) { localStorage.setItem("tw_car", String(n)); if (this.then) { this.then = false; return this.newJob(); } this.home(); },
+  async editVehicle(second, kind) {
+    if (second && cars()[0] && cars()[1]) return; // never write over one that is there
     const n = second ? (cars()[0] ? 1 : 0) : carOn(), v = (!second && cars()[n]) || {}, other = cars()[1 - n];
     if (!v.name) { // 12/26 (Tom): not just cars and trucks
-      const what = await pop({ title: "What are you adding?", text: "If you drive it on the road, pick the first one.", buttons: [{ text: "Car, truck, motorcycle or motorhome", cls: "gold", value: "car" }, { text: "Mower, tractor or equipment", cls: "gold", value: "gear" }, { text: "My house or anything else", cls: "gold", value: "any" }, { text: "Cancel", cls: "ghost", value: false }] });
+      const what = kind ? { value: kind } : await pop({ title: "What are you adding?", text: "If you drive it on the road, pick the first one.", buttons: [{ text: "Car, truck, motorcycle or motorhome", cls: "gold", value: "car" }, { text: "Mower, tractor or equipment", cls: "gold", value: "gear" }, { text: "My house or anything else", cls: "gold", value: "any" }, { text: "Cancel", cls: "ghost", value: false }] });
       if (!what.value) return;
       if (what.value !== "car") return this.editGear(n, { ...v, any: what.value === "any" }, other);
     } else if (v.gear) return this.editGear(n, v, other);
     let vin = v.vin || "", name = v.name || "";
-    const how = await pop({ title: second ? "Second vehicle" : "Vehicle", text: "Take a picture of the VIN and we'll fill in everything. It's on the driver's door sticker, or the frame by the handlebars on a motorcycle.<br><br>A scanned VIN goes to the U.S. government's free vehicle lookup to get the year, make and model.",
+    const how = await pop({ title: "Vehicle", text: "Take a picture of the VIN and we'll fill in everything. It's on the driver's door sticker, or the frame by the handlebars on a motorcycle.<br><br>A scanned VIN goes to the U.S. government's free vehicle lookup to get the year, make and model.",
       buttons: [{ text: "Take a picture of the VIN", cls: "gold", value: "scan" }, { text: "Type it in", cls: "ghost", value: "type" }, ...(v.name && other ? [{ text: "Take this vehicle off", cls: "danger", value: "off" }] : []), { text: "Cancel", cls: "ghost", value: false }] });
     if (!how.value) return;
     if (how.value === "off") return this.dropCar(n);
@@ -1388,6 +1389,21 @@ const App = {
   },
 
   // 12/16 (Tom): pick the job, don't type it. The typed search and "my own job" are still there.
+  // 12/26 (Tom): a new job starts with what you're working on, and you can add another one right there
+  then: false, // true = go pick the job as soon as the new thing is added
+  async startNew() {
+    this.go("where"); this.then = false;
+    const all = cars(), full = !!(all[0] && all[1]), rows = [];
+    for (const [n, c] of all.entries()) if (c) {
+      const pic = await DB.get("photos", CAR_PHOTOS[n]);
+      rows.push(`<button class="jobrow" onclick="App.workOn(${n})"><div class="thumb">${pic ? `<img src="${this.url(pic.blob)}" alt="">` : "No photo"}</div><div><b>${esc(c.name)}</b><small>${c.any ? "House or anything else" : c.gear ? "Mower or equipment" : "Vehicle"}</small></div></button>`);
+    }
+    $("main").innerHTML = `<h1 class="head">What are you working on?</h1>${rows.join("")}<h2 class="head">Add something new</h2>${full ? `<p class="note">You have 2 on this phone, and that's the most it holds right now. Take one off from the front screen to add another. Its jobs stay saved.</p>`
+      : [["car", "Car, truck, motorcycle or motorhome"], ["gear", "Mower, tractor or equipment"], ["any", "My house or anything else"]].map(([k, t]) => `<button class="btn ghost" onclick="App.addThing('${k}')">+ ${t}</button>`).join("")}`;
+    scrollTo(0, 0);
+  },
+  workOn(n) { localStorage.setItem("tw_car", String(n)); return this.newJob(); },
+  addThing(kind) { this.then = true; return this.editVehicle(true, kind); },
   async newJob() {
     this.go("pick");
     const last = {}, on = vehicle() || {}, gear = on.any ? "any" : !!on.gear;
@@ -1772,7 +1788,7 @@ ${body}</main></body></html>`;
         <h3>Details</h3><dl>${x.lines.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl>
         <h3>What was confirmed</h3><div class="ticks">${x.list}</div>
         ${x.j.notes ? `<h3>Notes</h3><p class="pl">${esc(x.j.notes)}</p>` : ""}
-        <h3>Photos</h3><div class="picks">${x.pics.map(p => `<button type="button" class="pick" id="pick-${p.id}" role="checkbox" onclick="App.pickOne('${p.id}')"><img src="${this.url(p.blob)}" alt=""><i></i><span><b>${esc(nameOf(x.j, p.kind))}</b><br>${fmt(p.takenAt)}</span></button>`).join("")}</div></section>`).join("")}
+        <h3>Photos</h3><div class="ppicks">${x.pics.map(p => `<button type="button" class="ppick" id="pick-${p.id}" role="checkbox" onclick="App.pickOne('${p.id}')"><img src="${this.url(p.blob)}" alt=""><i></i><span><b>${esc(nameOf(x.j, p.kind))}</b><br>${fmt(p.takenAt)}</span></button>`).join("")}</div></section>`).join("")}
       <div class="stick"><button class="btn gold" id="makePack" onclick="App.makePack()">Print</button></div>`;
     this.showPicks(); scrollTo(0, 0);
   },

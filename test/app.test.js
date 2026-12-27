@@ -211,3 +211,9 @@ test("the record says if there was enough time to do the job, and never judges o
   assert.equal(T.timeCheck("Spark plugs", min(3)).least, 10); assert.equal(T.timeCheck("Spark plug", min(3)).least, 1);
   const all = T.ALL.concat(T.GEAR_ALL, T.HOUSE_ALL).map(x => x.title); for (const k of Object.keys(T.LEAST)) assert.ok(all.includes(k), k);
 });
+
+test("a new job starts with what you're working on, and adding one there goes right on to the job (Tom 12/26)", () => {
+  const fs = require("node:fs"), path = require("node:path"), app = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8"), html = fs.readFileSync(path.join(__dirname, "../index.html"), "utf8");
+  assert.equal(app.split('onclick="App.newJob()"').length, 1); assert.match(app, /What are you working on\?/); assert.match(app, /if \(second && cars\(\)\[0\] && cars\(\)\[1\]\) return/);
+  assert.equal((html.match(/^  \.pick \{/gm) || []).length, 1, "the job list and the photo boxes on a report have their own looks");
+});
