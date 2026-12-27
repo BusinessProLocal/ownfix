@@ -132,9 +132,11 @@
   #view { position:fixed; inset:0; background:#000; z-index:65; display:none; flex-direction:column; align-items:center; justify-content:center; padding:10px; }
   #view img { max-width:100%; max-height:80vh; border:1px solid #fff; border-radius:8px; }
   .checks { margin-top:8px; }
+  .tapnote { text-align:center; font-size:15px; margin:4px 0 12px; }
   .conf { margin:16px 0 0; font:700 20px/1.2 var(--head); text-align:center; }
   .ticks { margin-top:8px; }
   .tick { display:flex; align-items:flex-start; gap:10px; padding:4px 0; font-size:15px; line-height:20px; color:var(--text); }
+  button.tick { width:100%; min-height:36px; font-family:inherit; text-align:left; background:none; border:0; cursor:pointer; }
   .tick i { flex:none; width:18px; height:18px; margin-top:1px; border:1.5px solid var(--text); border-radius:2px; display:grid; place-items:center; font:700 15px/1 Arial,sans-serif; background:#fff; color:var(--text); }
   .sec h3.boxed { display:flex; align-items:center; gap:12px; } .sec h3.boxed b { flex:1; text-align:left; font-weight:inherit; }
   .switch { display:flex; align-items:center; gap:12px; width:100%; margin-top:12px; padding:14px 16px; font:inherit; font-size:18px; color:var(--text); background:#fff; border:2px solid var(--dim); border-radius:12px; }
@@ -210,6 +212,6 @@
 <script src="joblist.js?v=8"></script>
 <script src="backup.js?v=8"></script>
 <script src="sync.js?v=15"></script>
-<script src="app.js?v=29"></script>
+<script src="app.js?v=30"></script>
 </body>
 </html>

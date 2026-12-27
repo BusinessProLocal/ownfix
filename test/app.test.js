@@ -192,3 +192,11 @@ test("a finished house job still shows the address, and it's only confirmed by p
   assert.match(app, /where\.endsWith\(" \(GPS\)"\) \? \{ here: true \}/);
   assert.match(app, /Done at: <b>/, "it's on the shared report too");
 });
+test("picking a job opens the job card, never the camera, and the work photos wait for the before photos (Tom 12/26)", () => {
+  const app = read("app.js"), at = app.indexOf("async startJob("), start = app.slice(at, app.indexOf("\n  },", at));
+  assert.doesNotMatch(start, /Cam\.|takeVin|beforeWork/); assert.match(start, /return this\.job\(job\.id\)/);
+  const n = app.indexOf("async notYet("), src = app.slice(n, app.indexOf("\n  },", n) + 4);
+  const run = (missing, kind, j = { startMiles: 5 }) => new Function("status", "DB", `return ({ ${src} }).notYet`)(() => ({ missing }), { photosFor: async () => [] })(j, kind);
+  return Promise.all([run(["odo_start", "before", "after"], "after"), run(["before", "after"], "during"), run(["after"], "after"), run(["odo_start", "before"], "before"), run(["after"], "odo_end", {})])
+    .then(got => assert.deepEqual(got, ["odo_start", "before", "", "", "odo_start"]));
+});

@@ -567,7 +567,7 @@ Cam.gestures();
 // ---------------- online records ----------------
 const API = "https://business-pro-local.onrender.com/api/truewrench";
 const Sync = window.TWSync.create({ api: API, DB, sha256,
-  vehicle: { get: n => cars()[n], set: (v, n) => { const was = cars()[n]; setCar(n, v && was && was.any && v.any && was.name === v.name ? { ...Object.fromEntries(["place", "spot", "at", "found", "asked"].filter(k => was[k]).map(k => [k, was[k]])), ...v } : v); } },
+  vehicle: { get: n => cars()[n], set: (v, n) => { const was = cars()[n]; setCar(n, v && was && was.any && v.any && was.name === v.name ? { ...Object.fromEntries(["place", "spot", "at", "found"].filter(k => was[k]).map(k => [k, was[k]])), ...v } : v); } },
   onChange: () => App.onlineChanged() });
 
 // ---------------- helpers ----------------
@@ -803,7 +803,7 @@ const CHECK_TXT = {
   notverified: ["warn", "⚠ not verified by the photo"],
 };
 // 12/26 (Tom): a check box next to everything the job calls for, so you can see what's done and what isn't
-const tick = (done, name, word) => `<div class="tick ${done ? "done" : "todo"}"><i>${done ? "&#10003;" : ""}</i><span>${esc(name)}${word ? `<small>${esc(word)}</small>` : ""}</span></div>`;
+const tick = (done, name, word, go) => `<${go ? `button type="button" onclick="${go}"` : "div"} class="tick ${done ? "done" : "todo"}"><i>${done ? "&#10003;" : ""}</i><span>${esc(name)}${word ? `<small>${esc(word)}</small>` : ""}</span></${go ? "button" : "div"}>`;
 // The address is only "confirmed" by photos taken there with the GPS on. Typed in with no GPS says so.
 function placeInfo(j, photos) {
   if (!j.any || !j.place) return null;
@@ -814,7 +814,7 @@ function placeInfo(j, photos) {
 function confirmed(j, s, photos, span) {
   const at = placeInfo(j, photos);
   return tick(true, `Started ${fmt(j.startedAt)}`)
-    + (j.closedAt ? tick(true, `Finished ${fmt(j.closedAt)}`, [span && `${span} from the before to the after photos`, s.days > 1 && `${s.days} days`].filter(Boolean).join(", ")) : tick(false, "Finished", "Not finished yet"))
+    + (j.closedAt ? tick(true, `Finished ${fmt(j.closedAt)}`, [span && `${span} from the before to the after photos`, s.days > 1 && `${s.days} days`].filter(Boolean).join(", ")) : tick(false, "Finished", "Not finished yet", `App.finish('${j.id}')`))
     + (at ? tick(at.ok, at.place, at.word) : "") + doneList(j, s);
 }
 function doneList(j, s) {
@@ -822,7 +822,7 @@ function doneList(j, s) {
   return ORDER.filter(k => needed(j, k) || s.n(k)).map(k => {
     const want = needed(j, k), done = want ? !s.missing.includes(k) : true, v = checkOf[k], again = done && v === "notverified";
     const word = again ? "Not verified by the photo" : !done ? "Still needed" : k === "receipt" && j.noParts && !s.n(k) ? "No parts bought" : v && CHECK_TXT[v] ? CHECK_TXT[v][1].replace(/^[✓–⚠]\s*/, "") : "";
-    return tick(!again && done, nameOf(j, k), word);
+    return tick(!again && done, nameOf(j, k), word, j.closedAt ? "" : `App.tap('${j.id}','${k}')`); // tap it on the list and go right there
   }).join("");
 }
 function mapBox(spot) {
@@ -1203,7 +1203,7 @@ const App = {
     if (!a.value || !a.input) return;
     const h = v.any ? { value: "no" } : await pop({ title: "Does it have an hour meter?", text: "It shows how many hours the engine has run. Most riding mowers and tractors have one.",
       buttons: [{ text: "Yes", cls: "gold", value: "yes" }, { text: "No", cls: "ghost", value: "no" }] });
-    const spot = v.any ? Object.fromEntries(["place", "spot", "at", "found", "asked"].filter(k => v[k]).map(k => [k, v[k]])) : {};
+    const spot = v.any ? Object.fromEntries(["place", "spot", "at", "found"].filter(k => v[k]).map(k => [k, v[k]])) : {};
     const next = { name: a.input, vin: v.vin || "", gear: true, ...spot, ...(v.any ? { any: true } : {}), ...(v.noVin || v.any ? { noVin: true } : {}), ...(h.value === "no" ? { noMeter: true } : {}) };
     if (other && C.keyOf(other) === C.keyOf(next)) { await pop({ title: "You already have that one", text: `${esc(other.name)} is already on this phone.` }); return; }
     setCar(n, next); Sync.touched();
@@ -1252,7 +1252,7 @@ const App = {
     const j = await DB.get("jobs", id), fix = o => { const n = { ...o, ...change }; for (const k of ["place", "spot", "at", "found"]) if (!n[k]) delete n[k]; return n; };
     await DB.put("jobs", fix(j));
     const mine = cars().findIndex(c => c && c.any && C.sameCar(j, c));
-    if (mine >= 0) setCar(mine, fix({ ...cars()[mine], asked: true }));
+    if (mine >= 0) setCar(mine, fix(cars()[mine]));
   },
   async stay(id) { const y = scrollY; await this.job(id); scrollTo(0, y); },
   // Sold it, or typed it in wrong. Its jobs always stay.
@@ -1318,51 +1318,12 @@ const App = {
       if (w.value === "go") break;
       window.open(howToUrl({ vehicle: v.name, title: t.input }), "_blank", "noopener");
     }
-    if (v.gear) return this.startGear(v, t.input);
-    const go = await pop({ title: "Step 1: Odometer", text: "First, take a photo of the odometer. The app reads the miles off the photo.<br><br>The camera opens right in the app. Phone gallery photos can't be used.",
-      buttons: [{ text: "Open camera", cls: "gold", value: true }, { text: "Cancel", cls: "ghost", value: false }] });
-    if (!go.value) return this.home();
-    const job = { id: uid(), ver: 6, title: t.input, vehicle: v.name, vin: v.vin || "", startedAt: Date.now(), closedAt: null, startMiles: null, endMiles: null, notes: "", tools: [] };
+    // 12/26 (Tom): it opens the job card, not the camera. He picks what to do from there; tap() keeps the photos in order.
+    const job = { id: uid(), ver: 6, title: t.input, vehicle: v.name, vin: v.vin || "",
+      ...(v.gear ? { gear: true, ...(v.any ? { any: true, ...Object.fromEntries(["place", "spot", "at", "found"].filter(k => v[k]).map(k => [k, v[k]])) } : {}), ...(v.noMeter ? { noMeter: true } : {}), ...(v.noVin ? { noVin: true } : {}) } : {}),
+      startedAt: Date.now(), closedAt: null, startMiles: null, endMiles: null, notes: "", tools: [] };
     await DB.put("jobs", job);
-    const n1 = await Cam.shoot(job, "odo_start", { min: 1, max: 1 });
-    if (!n1) { await this.wipe(job.id); return this.home(); }
-    const last = C.lastKnownMiles(await DB.all("jobs"), job, job.id);
-    const m = await milesWithCheck(job, "odo_start", "Starting miles", last, "Your last job on this vehicle was at");
-    job.startMiles = m.miles; job.startCheck = m.check;
-    await DB.put("jobs", job);
-    await pop({ title: "Step 2: VIN plate", text: "Take a photo of the VIN sticker on the driver's door, or the VIN plate on the dash. On a motorcycle, it's on the frame by the handlebars. It locks this job to your vehicle." });
-    await takeVin(job); // backing out is fine for now: the job can't be finished without it
-    // 12/17 (Tom): safety reminder right before the before photos. Just a reminder; one button, saved as a record.
-    await this.beforeWork(job);
-  },
-  // 12/26 (Tom): hours if it has a meter, the serial number unless there isn't one, then the before photos. No receipt.
-  async startGear(v, title) {
-    const job = { id: uid(), ver: 6, title, vehicle: v.name, vin: v.vin || "", gear: true, ...(v.any ? { any: true, ...Object.fromEntries(["place", "spot", "at", "found"].filter(k => v[k]).map(k => [k, v[k]])) } : {}), ...(v.noMeter ? { noMeter: true } : {}), ...(v.noVin ? { noVin: true } : {}), startedAt: Date.now(), closedAt: null, startMiles: null, endMiles: null, notes: "", tools: [] };
-    if (!v.noMeter) {
-      const go = await pop({ title: "Hour meter", text: "Take a photo of the hour meter. The app reads the hours off the photo.<br><br>The camera opens right in the app. Phone gallery photos can't be used.",
-        buttons: [{ text: "Open camera", cls: "gold", value: true }, { text: "Cancel", cls: "ghost", value: false }] });
-      if (!go.value) return this.home();
-    }
-    await DB.put("jobs", job);
-    if (!v.noMeter) {
-      if (!(await Cam.shoot(job, "odo_start", { min: 1, max: 1 }))) { await this.wipe(job.id); return this.home(); }
-      const m = await milesWithCheck(job, "odo_start", "Hours", C.lastKnownMiles(await DB.all("jobs"), job, job.id), "Your last job on this machine was at");
-      job.startMiles = m.miles; job.startCheck = m.check;
-      await DB.put("jobs", job);
-    }
-    if (!v.noVin) await this.gearNumber(job);
-    if (v.any && !v.asked) { // once per house; after that it's on the job card
-      const w = await pop({ title: "Stamp the address on your photos?", text: "Optional. The GPS finds the address for you. You can turn it on or off any time, right on the job.",
-        buttons: [{ text: "Yes, turn it on", cls: "gold", value: true }, { text: "No thanks", cls: "ghost", value: false }] });
-      await this.setWhere(job.id, { spot: !!w.value && await this.findMe(job.id) });
-      Object.assign(job, await DB.get("jobs", job.id));
-    }
-    if (v.any) { // 12/26 (Tom): the house number does for a house what the VIN does for a truck
-      const r = await pop({ title: "Is this at your house?", text: "Take a photo of the front with the house number showing. It proves which house the work was done on.",
-        buttons: [{ text: "Open camera", cls: "gold", value: true }, { text: "Skip", cls: "ghost", value: false }] });
-      if (r.value) await Cam.shoot(job, "vin", { min: 1, max: 1 });
-    }
-    await this.beforeWork(job);
+    return this.job(job.id);
   },
   async gearNumber(job) {
     const r = await pop({ title: "Serial number", text: "Take a photo of the number sticker. It proves the work was done on this machine.<br><br>It's usually under the seat or on the frame.",
@@ -1371,14 +1332,19 @@ const App = {
     if (r.value === "none") { await noNumber(job); return true; }
     return false;
   },
+  // 12/17 (Tom): the safety reminder comes up once, right before the first before photo, and goes on the record.
   async beforeWork(job) {
     await pop({ title: "Safety first", text: `<div style="text-align:left">${(job.any ? C.HOUSE_SAFETY : job.gear ? C.GEAR_SAFETY : C.SAFETY).map(x => "&bull; " + esc(x)).join("<br>")}</div>`,
       buttons: [{ text: "Seen safety suggestions", cls: "gold", value: true }] });
     job.safetySeenAt = Date.now();
     await DB.put("jobs", job);
-    await pop({ title: job.gear ? "Before photos" : "Step 3: Before photos", text: "Take photos of the area before you start: the parts, the plugs, the old fluid level, anything that shows where you began.<br><br><b>Replacing a part?</b> Get a photo of the old one coming off and the new one before it goes on. Each has its own box on the job." });
-    await Cam.shoot(job, "before", { min: 1 });
-    this.job(job.id);
+    await pop({ title: "Before photos", text: "Take photos of the area before you start: the parts, the plugs, the old fluid level, anything that shows where you began.<br><br><b>Replacing a part?</b> Get a photo of the old one coming off and the new one before it goes on. Each has its own box on the job.", buttons: [{ text: "Open camera", cls: "gold", value: true }] });
+  },
+  // What has to be there before the work starts: the miles or hours, and a before photo
+  async notYet(j, kind) {
+    if (!["oldpart", "during", "newpart", "video", "after", "odo_end"].includes(kind)) return "";
+    const missing = status(j, await DB.photosFor(j.id)).missing;
+    return ["odo_start", "before"].find(k => missing.includes(k)) || (kind === "odo_end" && j.startMiles == null ? "odo_start" : "");
   },
 
   async wipe(id) {
@@ -1409,9 +1375,10 @@ const App = {
       ${j.restoredAt ? `<div class="chk dim">– Brought in from a backup ${fmtDate(j.restoredAt)}, fingerprints matched</div>` : ""}</div>
     </div>`;
     // still open = still fixable
-    if (open && !settled(j.startCheck) && needed(j, "odo_start")) h += `<button class="btn ghost" onclick="App.fixCheck('${id}','odo_start')">Fix the ${j.gear ? "hours" : "starting miles"}</button>`;
+    if (open && j.startMiles != null && !settled(j.startCheck) && needed(j, "odo_start")) h += `<button class="btn ghost" onclick="App.fixCheck('${id}','odo_start')">Fix the ${j.gear ? "hours" : "starting miles"}</button>`;
     if (open && j.vinCheck === "notverified") h += `<button class="btn ghost" onclick="App.fixCheck('${id}','vin')">Take the ${j.gear ? "number" : "VIN"} photo again</button>`;
     if (open && j.endCheck === "notverified") h += `<button class="btn ghost" onclick="App.tap('${id}','odo_end')">Fix the ending miles</button>`;
+    if (open && s.missing.length) h += `<p class="note tapnote">Tap anything on the list, or scroll down.</p>`;
     if (open && j.any) h += this.whereCard(j);
     for (const k of ORDER) {
       if (j.gear && (k === "odo_end" || k === "odo_start" && j.noMeter || k === "vin" && j.noVin && !j.any)) continue;
@@ -1474,6 +1441,13 @@ const App = {
     const j = await DB.get("jobs", id);
     if (!j || j.closedAt) return;
     if (kind === "tools") return this.addTool(id);
+    const first = await this.notYet(j, kind);
+    if (first) {
+      const name = nameOf(j, first), r = await pop({ title: `${esc(name)} first`, text: `${first === "before" ? "They show" : "It shows"} how things were before the work, so nobody can question it.`,
+        buttons: [{ text: "Take it now", cls: "gold", value: true }, { text: "Go back", cls: "ghost", value: false }] });
+      return r.value ? this.tap(id, first) : undefined;
+    }
+    if (kind === "before" && !j.safetySeenAt) await this.beforeWork(j);
     if (kind === "video") return this.addVideo(id);
     if (kind === "vin") return this.fixCheck(id, "vin");
     if (kind === "odo_start") return this.fixCheck(id, "odo_start", true);
@@ -1680,6 +1654,8 @@ ${body}</main></body></html>`;
     const j = await DB.get("jobs", id);
     const typed = $("notes"); if (typed) { j.notes = typed.value; await DB.put("jobs", j); }
     const missing = async () => status(j, await DB.photosFor(id)).missing;
+    const first = await this.notYet(j, "after");
+    if (first) return this.tap(id, "after");
     const ask = (title, text, yes) => pop({ title, text, buttons: [{ text: yes, cls: "gold", value: true }, { text: "Go back", cls: "ghost", value: false }] });
     if (j.gear) {
       if ((await missing()).includes("odo_start")) return this.fixCheck(id, "odo_start");
