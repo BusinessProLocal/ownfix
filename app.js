@@ -942,7 +942,7 @@ function checkLine(label, v) {
 // ---------------- screens ----------------
 let deferredInstall = null;
 const installed = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-const FOOT = `<p class="foot"><a href="privacy.html">Privacy</a><a href="delete.html">Delete my account</a><a href="mailto:ownfixapp@gmail.com">Email us</a></p>`;
+const FOOT = `<p class="foot"><a href="lookup.html">Look up a VIN</a><a href="privacy.html">Privacy</a><a href="delete.html">Delete my account</a><a href="mailto:ownfixapp@gmail.com">Email us</a></p>`;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferredInstall = e; if (App.screen === "home") App.home(); });
 
 const App = {
@@ -1031,6 +1031,7 @@ const App = {
         <div class="thumb">${thumb ? `<img src="${this.url(thumb.blob)}" alt="">` : "No photo"}</div>
         <div><b>${esc(j.title)}</b><small>${j.closedAt ? `${fmtDate(j.closedAt)}${span ? " &middot; " + span : ""}` : `Started ${fmtDate(j.startedAt)}`}</small>${!v ? `<small>${esc(j.vehicle)}</small>` : ""}${s.pill}</div></button>`).join("");
       if (v && jobs.some(j => j.closedAt && C.sameCar(j, v))) h += `<button class="btn ghost" onclick="App.record()">OwnFix Report (for selling)</button>`;
+      if (v && !v.gear && v.vin && (Sync.on() || Sync.S.ready) && jobs.some(j => j.closedAt && j.vin === v.vin)) h += this.lookupSwitch(v.vin);
     } else {
       h += `<h2 class="head">How it works</h2>` + [["Take a before photo", "It's stamped with the date and time."], ["Do the work", "Add your parts, tools and receipts."], ["Take an after photo", "Finish the job and your record is locked."]]
         .map(([t, s], i) => `<div class="step"><i>${i + 1}</i><div><b>${t}</b><small>${s}</small></div></div>`).join("");
@@ -1151,12 +1152,33 @@ const App = {
     if (!Sync.on()) return this.home();
     this.go("account");
     $("main").innerHTML = `<div class="card" id="online">${await this.accountCard(await DB.all("jobs"))}</div>
-      <div class="card"><h2>What gets saved</h2><p class="note" style="margin:0">Your vehicle, your jobs and your photos. Only you can see them. Videos stay on this phone. The app never asks where you are.</p></div>
+      <div class="card"><h2>What gets saved</h2><p class="note" style="margin:0">Your vehicle, your jobs and your photos. Only you can see them, unless you turn on the VIN lookup. That never shows your photos. Videos stay on this phone. The app never asks where you are.</p></div>
+      ${((Sync.state() || {}).shared || []).length ? `<div class="card"><h2>VIN lookup</h2><p class="note" style="margin:0">Anybody with one of these VINs can see its finished jobs.</p>${Sync.state().shared.map(vin => this.lookupSwitch(vin, true)).join("")}</div>` : ""}
       <button class="btn gold" onclick="Sync.now()">Save now</button>
       <button class="btn ghost" onclick="App.backup()">Save a copy to a file</button>
       <button class="btn ghost" onclick="App.signOut()">Sign out</button>
       <button class="btn danger" onclick="App.deleteOnline()">Delete my online records</button>`;
     scrollTo(0, 0);
+  },
+  // 12/27 (Tom): the VIN lookup. Off until the owner turns it on, for one VIN at a time.
+  lookupSwitch(vin, named) { const on = Sync.shares(vin); return `<button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" style="margin-bottom:12px" onclick="App.flipLookup('${esc(vin)}')"><b style="overflow-wrap:anywhere">${named ? esc(vin) : "VIN lookup"}</b><span>${on ? "On" : "Off"}</span><i></i></button>`; },
+  async flipLookup(vin) {
+    const from = this.screen, on = Sync.shares(vin), back = () => from === "account" ? this.account() : this.home();
+    if (!Sync.on()) {
+      const r = await pop({ title: "Sign in first", text: "The VIN lookup shows the jobs you've saved online, so it needs online records turned on.", buttons: [{ text: "Turn on online records", cls: "gold", value: true }, { text: "Not now", cls: "ghost", value: false }] });
+      if (r.value) await this.signIn();
+      return;
+    }
+    const r = on
+      ? await pop({ title: "Turn off the VIN lookup?", text: `Nobody will be able to look up this VIN anymore.${bigVin(vin)}`, buttons: [{ text: "Turn it off", cls: "gold", value: true }, { text: "Leave it on", cls: "ghost", value: false }] })
+      : await pop({ title: "Turn on the VIN lookup?", text: `Anybody who types in this VIN at ownfixapp.com/lookup.html will see its finished jobs.${bigVin(vin)}<b>They see:</b> the job names, dates, miles and check marks.<br><br><b>They never see:</b> your name, email, address, notes, photos or receipts.<br><br>It stays on until you turn it off.`,
+        buttons: [{ text: "Turn it on", cls: "gold", value: true }, { text: "Not now", cls: "ghost", value: false }] });
+    if (!r.value) return;
+    busy("One second…");
+    let out;
+    try { if (!on) await Sync.now(); out = await Sync.share(vin, !on); } catch (e) { unbusy(); await pop({ title: "That didn't work", text: esc(e.offline ? "You need a signal to change this." : e.message) }); return; }
+    unbusy(); await back();
+    if (!on) await pop({ title: "The VIN lookup is on", text: out.jobs ? `<b>${out.jobs} finished job${out.jobs > 1 ? "s" : ""}</b> will show for this VIN.` : "Nothing shows yet. A job only shows once it's finished, saved online, and its VIN photo matched." });
   },
   async signOut() {
     const r = await pop({ title: "Sign out?", text: "Your records stay on this phone and online. New jobs won't save online until you sign back in.",

@@ -60,6 +60,7 @@
       const email = s.email, still = () => { const now = state(); if (!now || now.email !== email) throw stop(); };
       for (const id of s.deleted || []) { await call(`/jobs/${id}/delete`, { method: "POST", body: {} }); update(x => { x.deleted = x.deleted.filter(d => d !== id); delete x.jobs[id]; }); }
       const online = await call("/record"); still();
+      if (online.shared) update(x => { x.shared = online.shared; }); // 12/27: the VINs with the lookup turned on
       const gone = new Set(online.gone || []);
       const mine = (await DB.all("jobs")).sort((a, b) => b.startedAt - a.startedAt);
       const theirs = Object.entries(online.jobs).sort((a, b) => b[1].job.startedAt - a[1].job.startedAt).map(([id]) => id);
@@ -169,6 +170,9 @@
       begin({ email, token }) { lsSet(KEY, { email, token, jobs: {}, vehicle: "", deleted: [] }); S.problem = ""; return api_.now(); },
       async signOut() { const s = state(); root.localStorage.removeItem(KEY); S.problem = ""; onChange(); if (s) await call("/signout", { method: "POST", body: {}, token: s.token }).catch(() => {}); },
       async deleteAccount() { await call("/delete-account", { method: "POST", body: {} }); root.localStorage.removeItem(KEY); onChange(); },
+      // 12/27 (Tom): the VIN lookup, on or off for one VIN
+      shares: vin => !!vin && ((state() || {}).shared || []).includes(vin),
+      async share(vin, on) { const out = await call("/share", { method: "POST", body: { vin, on } }); update(x => { x.shared = out.shared; }); return out; },
       deleted(id) { update(x => { if (!x.deleted.includes(id)) x.deleted.push(id); }); },
       savedAt(id) { const s = state(); return s && s.jobs[id] ? s.jobs[id].at : 0; },
       // is this exact version of the job online?
