@@ -6,7 +6,7 @@ const path = require("node:path");
 const J = require("../joblist.js");
 const B = require("../backup.js");
 const dir = path.join(__dirname, "..");
-const read = f => fs.readFileSync(path.join(dir, f), "utf8");
+const read = f => fs.readFileSync(path.join(dir, f), "utf8").replace(/\r\n/g, "\n"); // Windows ends its lines differently (12/26: a test failed on the desktop only)
 
 test("jobs are found by any of their words, in any order", () => {
   assert.equal(J.search("").length, J.ALL.length);

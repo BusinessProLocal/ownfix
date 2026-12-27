@@ -87,6 +87,7 @@ function howToUrl(job) {
   return "https://www.youtube.com/results?search_query=" + encodeURIComponent(q);
 }
 const C = window.TWChecks, J = window.TWJobs, B = window.TWBackup;
+const P = window.TWPackage; // PDF and zip
 const needed = C.needs;
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
@@ -1426,7 +1427,7 @@ const App = {
     h += `<div class="card sec"><h3>Notes</h3>
       <textarea id="notes" placeholder="Fluid amounts, torque, anything to remember" ${open ? "" : "readonly"}>${esc(j.notes)}</textarea></div>`;
     if (open) h += `<button class="btn gold" onclick="App.finish('${id}')">Finish job</button>`;
-    else h += `<p class="note">This record is closed and locked.</p>`;
+    else h += `<button class="btn gold" onclick="App.pickPics('${id}')">Send or print this job</button><p class="note">This record is closed and locked.</p>`;
     h += `<button class="btn danger" onclick="App.remove('${id}')">Delete job</button>`;
     $("main").innerHTML = h;
     const n = $("notes"), pl = $("place");
@@ -1631,6 +1632,68 @@ ${body}</main></body></html>`;
       try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === "AbortError") return; }
     }
     const a = document.createElement("a"); a.href = this.url(file); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  },
+
+  // ---- send or print one job (12/26, Tom): pick the pictures, get a PDF and a zip ----
+  picks: null,
+  async pickPics(id) {
+    const j = await DB.get("jobs", id), pics = (await DB.photosFor(id)).filter(p => p.kind !== "video").sort((a, b) => a.takenAt - b.takenAt);
+    if (!j || !j.closedAt) return;
+    this.go("pick"); this.picks = { id, all: pics.map(p => p.id), on: new Set(pics.map(p => p.id)) };
+    $("main").innerHTML = `<h1 class="head">Send or print</h1><p class="note tapnote">${esc(j.title)}<br>Tap a picture to leave it out. Tap it again to put it back.</p>
+      <div class="pickall"><button class="btn ghost" onclick="App.pickAll(true)">All of them</button><button class="btn ghost" onclick="App.pickAll(false)">None</button></div>
+      <div class="picks">${pics.map(p => `<button type="button" class="pick" id="pick-${p.id}" role="checkbox" onclick="App.pickOne('${p.id}')"><img src="${this.url(p.blob)}" alt=""><i></i><span>${esc(nameOf(j, p.kind))}<br>${fmt(p.takenAt)}</span></button>`).join("")}</div>
+      <p class="note tapnote">Look over your receipts first. Leave one out if it shows a card number or anything private.</p>
+      <button class="btn gold" id="makePack" onclick="App.makePack()"></button>`;
+    this.showPicks(); scrollTo(0, 0);
+  },
+  pickOne(pid) { const on = this.picks.on; if (on.has(pid)) on.delete(pid); else on.add(pid); this.showPicks(); },
+  pickAll(yes) { this.picks.on = new Set(yes ? this.picks.all : []); this.showPicks(); },
+  showPicks() {
+    const { all, on } = this.picks;
+    for (const pid of all) { const b = $("pick-" + pid), yes = on.has(pid); b.classList.toggle("on", yes); b.setAttribute("aria-checked", yes); b.querySelector("i").textContent = yes ? "\u2713" : ""; }
+    $("makePack").textContent = on.size ? `Make it with ${on.size} picture${on.size === 1 ? "" : "s"}` : "Make it with no pictures";
+  },
+  // a picture ready for the PDF. Ones from before 12/24 have the location printed on them, so that strip comes off.
+  async printable(blob, tallOf) {
+    const img = await createImageBitmap(blob), tall = tallOf ? tallOf(img) : img.height;
+    if (tall === img.height && blob.type === "image/jpeg") return { w: img.width, h: img.height, jpeg: new Uint8Array(await blob.arrayBuffer()) };
+    const c = document.createElement("canvas"), g = c.getContext("2d"); c.width = img.width; c.height = tall;
+    g.fillStyle = "#00153c"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0);
+    const b = await new Promise(r => c.toBlob(r, "image/jpeg", 0.92));
+    return { w: c.width, h: c.height, jpeg: new Uint8Array(await b.arrayBuffer()) };
+  },
+  async makePack() {
+    const { id, all, on } = this.picks, j = await DB.get("jobs", id), every = (await DB.photosFor(id)).sort((a, b) => a.takenAt - b.takenAt);
+    busy("Putting it together\u2026");
+    let doc, box, base;
+    try {
+      const s = status(j, every), span = J.spanText(J.workSpan(every.concat(j.away || []))), holder = document.createElement("div");
+      holder.innerHTML = confirmed(j, s, every, span) + (j.safetySeenAt ? tick(true, `Safety suggestions seen ${fmt(j.safetySeenAt)}`) : ""); // the same list that's on the job
+      const checks = [...holder.querySelectorAll(".tick")].map(t => { const small = t.querySelector("small"), word = small ? small.textContent : ""; if (small) small.remove(); return { done: t.classList.contains("done"), name: t.querySelector("span").textContent, word }; });
+      const pics = [];
+      for (const p of every.filter(p => on.has(p.id))) pics.push({ ...(await this.printable(p.blob, p.clean ? null : img => Math.min(img.height, p.area ? p.area.h : Math.floor(img.height / 1.12)))), name: nameOf(j, p.kind), when: fmt(p.takenAt), hash: p.hash || "", type: p });
+      const left = all.length - pics.length, videos = every.length - all.length;
+      const lines = [j.gear ? !j.noMeter && ["Hours", hours(j.startMiles).replace(/ hours?/, "")] : ["Miles", `${miles(j.startMiles)} to ${miles(j.endMiles)}`], j.vin && [j.gear ? "Serial number" : "VIN", j.vin],
+        (j.parts || []).length && ["Part numbers", j.parts.join(", ")], (j.tools || []).length && ["Tools used", j.tools.join(", ")], j.notes && ["Notes", j.notes]].filter(Boolean);
+      const logo = await fetch("logo-word.png?v=3").then(r => r.blob()).then(b => this.printable(b)).catch(() => null);
+      const note = `Showing ${pics.length} of ${all.length} pictures.${left ? ` The owner left out ${left}.` : ""}${videos ? ` ${videos} video${videos === 1 ? " is" : "s are"} on the owner's phone.` : ""} Every picture was taken with the camera inside the OwnFix app and stamped with the date and time from the phone. The fingerprint under each one was made when it was taken, and it changes if the picture file is changed.${j.restoredAt ? " This job was brought in from a backup, and every picture matched its fingerprint." : ""} Made ${fmt(Date.now())}. ownfixapp.com`;
+      doc = P.pdf({ title: j.title, thing: j.vehicle, badge: s.name, checks, lines, note, logo }, pics);
+      const clean = t => String(t).replace(/[^A-Za-z0-9 ._-]/g, "").replace(/\s+/g, " ").trim().slice(0, 60);
+      base = clean(`OwnFix ${j.title}`) + " " + new Date(j.closedAt).toLocaleDateString("sv-SE");
+      box = P.zip([{ name: base + ".pdf", data: doc }, ...pics.map((p, i) => ({ name: `Pictures/${String(i + 1).padStart(2, "0")} ${clean(p.name)}.jpg`, data: p.jpeg }))]);
+    } catch (e) { unbusy(); await pop({ title: "That didn't work", text: "Close OwnFix, open it again and try once more. Your job is still saved." }); return; }
+    unbusy();
+    const pdfFile = new File([doc], base + ".pdf", { type: "application/pdf" }), mb = n => n < 1048576 ? "under 1 MB" : `about ${Math.round(n / 1048576)} MB`;
+    const save = file => { const a = document.createElement("a"); a.href = this.url(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); };
+    while (true) {
+      const r = await pop({ title: "It's ready", text: `<b>PDF:</b> the whole job, one picture to a page. Best for printing or a quick text (${mb(doc.length)}).<br><br><b>Zip:</b> the PDF and every picture by itself (${mb(box.length)}). It saves to your phone's <b>Downloads</b>, then you attach it to an email.`,
+        buttons: [{ text: "Send or print the PDF", cls: "gold", value: "pdf" }, { text: "Save the zip", cls: "navy", value: "zip" }, { text: "Done", cls: "ghost", value: "" }] });
+      if (!r.value) return this.job(id);
+      if (r.value === "zip") { save(new File([box], base + ".zip", { type: "application/zip" })); await pop({ title: "Zip saved", text: `Look in your phone's <b>Downloads</b> for:<br><b>${esc(base)}.zip</b>` }); continue; }
+      if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) { try { await navigator.share({ files: [pdfFile], title: base }); continue; } catch (e) { if (e.name === "AbortError") continue; } }
+      save(pdfFile); await pop({ title: "PDF saved", text: `Look in your phone's <b>Downloads</b> for:<br><b>${esc(base)}.pdf</b>` });
+    }
   },
 
   async saveVideo(pid) {
