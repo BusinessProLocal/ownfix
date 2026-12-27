@@ -794,10 +794,11 @@ async function noNumber(job) {
 
 // 12/25 (Tom): every job needs the VIN and a photo of it. No VIN on the vehicle yet? This photo fills it in.
 // Returns true once the job has both.
-async function takeVin(job) {
+// again = he tapped Retake, so the camera opens no matter what (12/26: it kept asking about the old photo instead)
+async function takeVin(job, again) {
   const mine = cars().findIndex(c => c && C.sameCar({ vehicle: job.vehicle }, { name: c.name }));
   if (!job.vin && mine >= 0 && cars()[mine].vin) job.vin = cars()[mine].vin; // added to the vehicle after the job started
-  const waiting = !job.vinCheck && await latestPhoto(job, "vin"); // the photo's there, it just never got matched
+  const waiting = !again && !job.vinCheck && await latestPhoto(job, "vin"); // the photo's there, it just never got matched
   if (!waiting && !(await retake(job, "vin"))) return false;
   job.vinCheck = null; await DB.put("jobs", job); // the old check was for the old photo
   while (!job.vin && job.gear) { // a serial number has nothing in it to check itself by, so they look at it and say yes
@@ -1492,7 +1493,7 @@ const App = {
       const tag = noParts ? `<span class="have">No parts bought</span>` : needed(j, k) ? (s.missing.includes(k) ? `<span class="need">Needed</span>` : "") : list.length ? "" : `<span class="opt">Optional</span>`;
       const redo = { odo_start: j.startCheck, odo_end: j.endCheck, vin: j.vinCheck }[k] === "notverified", done = !redo && (noParts || (needed(j, k) ? !s.missing.includes(k) : list.length > 0));
       // 12/25 (Tom): the whole box is a button until the job is finished
-      const one = k === "vin" || k.startsWith("odo"), add = open ? `<button class="addt">${k === "vin" && list.length && !j.vin && !j.any ? (j.gear ? "Enter<br>the number" : "Enter<br>the VIN") : one && list.length ? "Retake" : k === "video" ? "+<br>Record" : "+<br>Photo"}</button>` : "";
+      const one = k === "vin" || k.startsWith("odo"), add = open ? `<button class="addt">${one && list.length ? "Retake" : k === "video" ? "+<br>Record" : "+<br>Photo"}</button>` : "";
       h += `<div class="card sec${open ? " tap" : ""}"${open ? ` onclick="App.tapBox(event,'${id}','${k}')"` : ""}><h3 class="boxed"><i class="bigck ${done ? "done" : redo || needed(j, k) ? "todo" : ""}" role="img" aria-label="${done ? "Done" : "Not done"}">${done ? "&#10003;" : ""}</i><b>${nameOf(j, k)}</b>${tag}</h3>`;
       h += list.length ? `<div class="grid">${list.map(p => away.includes(p)
           ? `<div class="vtile" style="cursor:default"><small style="padding:4px">${fmt(p.takenAt)}<br>On the phone that took it</small></div>` : p.kind === "video"
@@ -1603,7 +1604,7 @@ const App = {
   async fixCheck(id, kind, again) {
     const j = await DB.get("jobs", id);
     if (kind === "vin") {
-      if (j.any) await retake(j, "vin"); else await takeVin(j);
+      if (j.any) await retake(j, "vin"); else await takeVin(j, true);
       return this.job(id);
     } else {
       if (again || !(await latestPhoto(j, "odo_start"))) {
@@ -1929,7 +1930,12 @@ ${body}</main></body></html>`;
 
 // ---------------- start ----------------
 (async () => {
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator) { // a new version shows up by itself the next time they're on the front screen, never in the middle of a job
+    const had = !!navigator.serviceWorker.controller; let fresh = false;
+    const swap = () => { if (fresh && App.screen === "home" && $("pop").style.display !== "flex" && $("cam").style.display !== "flex") { fresh = false; location.reload(); } };
+    navigator.serviceWorker.addEventListener("controllerchange", () => { fresh = had; swap(); });
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => document.addEventListener("visibilitychange", () => { if (!document.hidden) { r.update().catch(() => {}); swap(); } })).catch(() => {});
+  }
   try { await DB.open(); } catch (e) { $("main").innerHTML = `<p>Storage is blocked on this browser. Turn off private/incognito mode.</p>`; return; }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   App.home();

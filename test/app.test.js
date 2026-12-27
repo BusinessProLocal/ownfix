@@ -138,7 +138,7 @@ test("anything you drive on the road goes by its VIN; trailers and things you ha
 test("a house gets a house number photo (Tom 12/26)", () => {
   const app = read("app.js");
   assert.match(app, /kind === "vin" && "House number"/);
-  assert.match(app, /if \(j\.any\) await retake\(j, "vin"\); else await takeVin\(j\);/);
+  assert.match(app, /if \(j\.any\) await retake\(j, "vin"\); else await takeVin\(j, true\);/);
 });
 test("the front picture comes from the camera, the front page is only the picked thing, and a job fills the screen (Tom 12/26)", () => {
   const app = read("app.js"), at = app.indexOf("async carPhoto()"), photo = app.slice(at, app.indexOf("async install()", at));

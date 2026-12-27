@@ -228,3 +228,9 @@ test("nobody has to type a VIN: it's read off the picture, and only a VIN whose 
   assert.match(app, /findVins\(t\)\.some\(C\.vinCheckDigitOk\)/); assert.match(app, /got\.sure\s+\? await pop/); assert.match(app, /"code_39"/);
   assert.ok(C.vinCheckDigitOk(C.findVins("I1M8GDM9AXKP042788")[0]), "door sticker barcodes start with an extra I");
 });
+
+test("Retake on the VIN always opens the camera, and a new version isn't held back by the phone (Tom 12/26)", () => {
+  const read = f => require("node:fs").readFileSync(require("node:path").join(__dirname, "..", f), "utf8"), app = read("app.js");
+  assert.match(app, /else await takeVin\(j, true\)/); assert.match(app, /const waiting = !again &&/); assert.doesNotMatch(app, /Enter<br>the VIN/);
+  assert.match(read("sw.js"), /mode === "navigate" \? fetch\(e\.request, \{ cache: "no-cache" \}\)/);
+});
