@@ -1161,7 +1161,7 @@ const App = {
     scrollTo(0, 0);
   },
   // 12/27 (Tom): the VIN lookup. Off until the owner turns it on, for one VIN at a time.
-  lookupSwitch(vin, named) { const on = Sync.shares(vin); return `<button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" style="margin-bottom:12px" onclick="App.flipLookup('${esc(vin)}')"><b style="overflow-wrap:anywhere">${named ? esc(vin) : "VIN lookup"}</b><span>${on ? "On" : "Off"}</span><i></i></button>`; },
+  lookupSwitch(vin, named) { const on = Sync.shares(vin); return `<button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" style="margin-bottom:12px" onclick="App.flipLookup('${esc(vin)}')"><b${named ? ' style="font-size:15px;overflow-wrap:anywhere"' : ""}>${named ? esc(vin) : "VIN lookup"}</b><span>${on ? "On" : "Off"}</span><i></i></button>`; },
   async flipLookup(vin) {
     const from = this.screen, on = Sync.shares(vin), back = () => from === "account" ? this.account() : this.home();
     if (!Sync.on()) {
