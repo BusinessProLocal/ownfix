@@ -553,7 +553,10 @@ const Cam = {
           }
           const photo = await this.snap(job, kind);
           if (!(await this.review(photo))) return;
-          await DB.put("photos", photo); taken++; upd(); if (taken >= max) close();
+          await DB.put("photos", photo); taken++; upd(); if (taken >= max) return close();
+          // 12/26 (Tom): "1 taken" in small print at the top was easy to miss
+          const more = await pop({ title: "✓ Photo saved", text: `<b>${esc(nameOf(job, kind))}: ${taken} so far</b>`, buttons: [{ text: "Take another photo", cls: "gold", value: true }, { text: "Done, go to the next step", cls: "navy", value: false }] });
+          if (!more.value) close();
         }
         finally { busy = false; }
       };
@@ -568,7 +571,7 @@ Cam.gestures();
 // ---------------- online records ----------------
 const API = "https://business-pro-local.onrender.com/api/truewrench";
 const Sync = window.TWSync.create({ api: API, DB, sha256,
-  vehicle: { get: n => cars()[n], set: (v, n) => { const was = cars()[n]; setCar(n, v && was && was.any && v.any && was.name === v.name ? { ...(was.place ? { place: was.place } : {}), ...(was.spot ? { spot: true } : {}), ...v } : v); } },
+  vehicle: { get: n => cars()[n], set: (v, n) => { const was = cars()[n]; setCar(n, v && was && was.any && v.any && was.name === v.name ? { ...(was.place ? { place: was.place } : {}), ...(was.spot ? { spot: true } : {}), ...(was.asked ? { asked: true } : {}), ...v } : v); } },
   onChange: () => App.onlineChanged() });
 
 // ---------------- helpers ----------------
@@ -1184,24 +1187,55 @@ const App = {
     if (!a.value || !a.input) return;
     const h = v.any ? { value: "no" } : await pop({ title: "Does it have an hour meter?", text: "It shows how many hours the engine has run. Most riding mowers and tractors have one.",
       buttons: [{ text: "Yes", cls: "gold", value: "yes" }, { text: "No", cls: "ghost", value: "no" }] });
-    const spot = v.any ? await this.askPlace(v) : {};
-    if (!spot) return;
+    const spot = v.any ? Object.fromEntries(["place", "spot", "asked"].filter(k => v[k]).map(k => [k, v[k]])) : {};
     const next = { name: a.input, vin: v.vin || "", gear: true, ...spot, ...(v.any ? { any: true } : {}), ...(v.noVin || v.any ? { noVin: true } : {}), ...(h.value === "no" ? { noMeter: true } : {}) };
     if (other && C.keyOf(other) === C.keyOf(next)) { await pop({ title: "You already have that one", text: `${esc(other.name)} is already on this phone.` }); return; }
     setCar(n, next); Sync.touched();
     this.pickCar(n);
   },
-  // 12/26 (Tom): for somebody who wants to show which house it was. Leaving it off is the first choice.
-  async askPlace(v) {
-    const r = await pop({ title: "Stamp where it is on your photos?", text: `Optional. The date and time are always stamped. You can add the address too, and the GPS spot where each photo was taken.<br><br>Anybody you share the photos with will see it.${v.place || v.spot ? `<br><br>Right now: <b>${esc([v.place, v.spot ? "GPS on" : ""].filter(Boolean).join(", "))}</b>` : ""}`,
-      buttons: [{ text: "No, leave it off", cls: "gold", value: "off" }, { text: "Just the address", cls: "ghost", value: "address" }, { text: "Address and GPS", cls: "ghost", value: "both" }] });
-    if (!r.value) return null;
-    if (r.value === "off") return {};
-    const a = await pop({ title: "Address", text: "Type it the way you want it on your photos.", input: { placeholder: "12 Main Street, Sanford, Maine", value: v.place || "" }, buttons: [{ text: "Save", cls: "gold", value: true }, { text: "Cancel", cls: "ghost", value: false }] });
-    if (!a.value) return null;
-    const place = (a.input || "").trim().slice(0, 80);
-    return { ...(place ? { place } : {}), ...(r.value === "both" ? { spot: true } : {}) };
+  // 12/26 (Tom): address and GPS live right on the job, on or off any time. What's picked carries over to the next job on the same house.
+  spotSeen: null,
+  whereCard(j) {
+    const on = !!j.spot, p = this.spotSeen && this.spotSeen.id === j.id ? this.spotSeen : null;
+    return `<div class="card sec"><h3>Address and GPS</h3>
+      <div class="note">Optional. Stamps where the work was done on this job's photos. Anybody you share them with will see it.</div>
+      <button class="switch${on ? " on" : ""}" role="switch" aria-checked="${on}" onclick="App.flipSpot('${j.id}')"><b>GPS</b><span>${on ? "On" : "Off"}</span><i></i></button>
+      ${on && p ? `<div class="spot"><b>${p.where}</b><small>Within ${p.ft} ft</small><a class="btn ghost" href="https://www.google.com/maps?q=${p.where.replace(" ", "")}" target="_blank" rel="noopener">See it on Google Maps</a></div>`
+        : on ? `<button class="btn ghost" onclick="App.findMe('${j.id}')">Show me the spot</button>` : ""}
+      <label class="note" for="place" style="display:block;margin-top:10px">Address</label>
+      <input id="place" maxlength="80" autocomplete="street-address" placeholder="12 Main Street, Sanford, Maine" value="${esc(j.place || "")}"></div>`;
   },
+  askPhone() {
+    return new Promise((yes, no) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(yes, no, { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 }) : no({ code: 0, message: "no location on this phone" }));
+  },
+  async findMe(id) {
+    busy("Finding where you are…");
+    try {
+      const { latitude, longitude, accuracy } = (await this.askPhone()).coords;
+      this.spotSeen = { id, where: `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`, ft: Math.max(1, Math.round(accuracy * 3.281)) };
+      unbusy(); return true;
+    } catch (e) {
+      unbusy();
+      const said = esc(String(e.message || "").slice(0, 120));
+      await pop({ title: "The phone didn't give us a location", text: (e.code === 1 ? "It's blocked. Open your phone's <b>Settings</b>, then <b>Apps</b>, then <b>Chrome</b>, then <b>Permissions</b>, then <b>Location</b>, and pick <b>Allow only while using the app</b>. Do the same for <b>OwnFix</b> if Location is listed there. Then try again."
+        : "Make sure <b>Location</b> is turned on for the phone, then try again. Near a window or outside works best.") + `<br><br><small>What the phone said: ${e.code || 0}${said ? ", " + said : ""}</small>` });
+      return false;
+    } finally { if (this.screen === "job") await this.stay(id); }
+  },
+  async flipSpot(id) {
+    const j = await DB.get("jobs", id), on = !j.spot;
+    if (on && !(await this.findMe(id))) return;
+    await this.setWhere(id, { spot: on });
+    if (!on) this.spotSeen = null;
+    await this.stay(id);
+  },
+  async setWhere(id, change) {
+    const j = await DB.get("jobs", id), fix = o => { const n = { ...o, ...change }; for (const k of ["place", "spot"]) if (!n[k]) delete n[k]; return n; };
+    await DB.put("jobs", fix(j));
+    const mine = cars().findIndex(c => c && c.any && C.sameCar(j, c));
+    if (mine >= 0) setCar(mine, fix({ ...cars()[mine], asked: true }));
+  },
+  async stay(id) { const y = scrollY; await this.job(id); scrollTo(0, y); },
   // Sold it, or typed it in wrong. Its jobs always stay.
   async dropCar(n) {
     const c = cars()[n];
@@ -1298,6 +1332,12 @@ const App = {
       await DB.put("jobs", job);
     }
     if (!v.noVin) await this.gearNumber(job);
+    if (v.any && !v.asked) { // once per house; after that it's on the job card
+      const w = await pop({ title: "Stamp the GPS on your photos?", text: "Optional. It shows where the work was done. You can turn it on or off any time, right on the job.",
+        buttons: [{ text: "Yes, turn it on", cls: "gold", value: true }, { text: "No thanks", cls: "ghost", value: false }] });
+      await this.setWhere(job.id, { spot: !!w.value && await this.findMe(job.id) });
+      Object.assign(job, await DB.get("jobs", job.id));
+    }
     if (v.any) { // 12/26 (Tom): the house number does for a house what the VIN does for a truck
       const r = await pop({ title: "Is this at your house?", text: "Take a photo of the front with the house number showing. It proves which house the work was done on.",
         buttons: [{ text: "Open camera", cls: "gold", value: true }, { text: "Skip", cls: "ghost", value: false }] });
@@ -1355,6 +1395,7 @@ const App = {
     if (open && !settled(j.startCheck) && needed(j, "odo_start")) h += `<button class="btn ghost" onclick="App.fixCheck('${id}','odo_start')">Fix the ${j.gear ? "hours" : "starting miles"}</button>`;
     if (open && j.vinCheck === "notverified") h += `<button class="btn ghost" onclick="App.fixCheck('${id}','vin')">Take the ${j.gear ? "number" : "VIN"} photo again</button>`;
     if (open && j.endCheck === "notverified") h += `<button class="btn ghost" onclick="App.tap('${id}','odo_end')">Fix the ending miles</button>`;
+    if (open && j.any) h += this.whereCard(j);
     for (const k of ORDER) {
       if (j.gear && (k === "odo_end" || k === "odo_start" && j.noMeter || k === "vin" && j.noVin && !j.any)) continue;
       const away = (j.away || []).filter(p => p.kind === k);
@@ -1404,7 +1445,8 @@ const App = {
     else h += `<p class="note">This record is closed and locked.</p>`;
     h += `<button class="btn danger" onclick="App.remove('${id}')">Delete job</button>`;
     $("main").innerHTML = h;
-    const n = $("notes");
+    const n = $("notes"), pl = $("place");
+    if (pl) pl.onchange = () => this.setWhere(id, { place: pl.value.trim() });
     if (open) n.onchange = async () => { const jj = await DB.get("jobs", id); jj.notes = n.value; await DB.put("jobs", jj); };
     scrollTo(0, 0);
   },

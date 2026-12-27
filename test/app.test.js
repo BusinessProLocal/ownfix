@@ -60,7 +60,8 @@ test("the location is only stamped on a house that turned it on, and never kept 
   const app = read("app.js");
   assert.match(app, /if \(!job\.any \|\| !job\.spot \|\| !navigator\.geolocation\) return;/);
   assert.equal((app.match(/watchPosition/g) || []).length, 1);
-  assert.match(app, /No, leave it off", cls: "gold"/);
+  assert.equal((app.match(/getCurrentPosition/g) || []).length, 1);
+  assert.match(app, /if \(open && j\.any\) h \+= this\.whereCard\(j\)/, "it only shows on a house job");
   assert.doesNotMatch(app, /\blat:|\blng:|geo: /);
   assert.equal((app.match(/clean: true, hash/g) || []).length, 2, "every new photo and video is marked clean");
   assert.match(app, /p\.clean \? img\.height/);
@@ -171,4 +172,11 @@ test("every camera setting keeps the lens focusing (Tom 12/26: zooming wiped out
   for (const c of calls) assert.match(c, /applyConstraints\(this\.keep\(/, c);
   assert.match(app, /if \(!audio\) await this\.focusingLens\(video\)/);
   assert.match(app, /if \(bad >= 5\) this\.refocus\(\)/);
+});
+test("GPS is a switch on the job, and a saved photo says so in big letters with two buttons (Tom 12/26)", () => {
+  const app = read("app.js");
+  assert.match(app, /role="switch" aria-checked="\$\{on\}"/);
+  assert.match(app, /See it on Google Maps/);
+  assert.match(app, /title: "✓ Photo saved"/); assert.match(app, /Take another photo/); assert.match(app, /Done, go to the next step/);
+  assert.match(read("privacy.html"), /See it on Google Maps/);
 });
