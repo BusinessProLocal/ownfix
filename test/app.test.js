@@ -62,7 +62,9 @@ test("the location is only stamped on a house that turned it on, and never kept 
   assert.equal((app.match(/watchPosition/g) || []).length, 1);
   assert.equal((app.match(/getCurrentPosition/g) || []).length, 1);
   assert.match(app, /if \(open && j\.any\) h \+= this\.whereCard\(j\)/, "it only shows on a house job");
-  assert.doesNotMatch(app, /\blat:|\blng:|geo: /);
+  assert.equal((app.match(/\blat:/g) || []).length, 1, "only the address lookup sends it");
+  assert.doesNotMatch(app, /geo: /);
+  assert.match(read("sync.js"), /const \{ away = \[\], place, spot, at, found, \.\.\.rest \}/, "it stays on this phone");
   assert.equal((app.match(/clean: true, hash/g) || []).length, 2, "every new photo and video is marked clean");
   assert.match(app, /p\.clean \? img\.height/);
 });
@@ -101,7 +103,7 @@ test("a photo can always be taken again until the job is finished (Tom 12/24, st
 test("the pages Google Play needs are there, and privacy tells about the GPS stamp (12/24, 12/26)", () => {
   const privacy = read("privacy.html"), del = read("delete.html"), app = read("app.js");
   for (const who of ["Cloudflare", "Render", "Resend", "GitHub", "jsDelivr", "NHTSA", "ownfixapp@gmail.com"]) assert.ok(privacy.includes(who), who);
-  assert.match(privacy, /GPS spot where each photo was taken/);
+  assert.match(privacy, /don't keep it on our server/);
   assert.match(del, /\/delete-account/);
   assert.match(app, /href="privacy\.html"[\s\S]*href="delete\.html"/);
 });
@@ -176,7 +178,7 @@ test("every camera setting keeps the lens focusing (Tom 12/26: zooming wiped out
 test("GPS is a switch on the job, and a saved photo says so in big letters with two buttons (Tom 12/26)", () => {
   const app = read("app.js");
   assert.match(app, /role="switch" aria-checked="\$\{on\}"/);
-  assert.match(app, /See it on Google Maps/);
+  assert.match(app, /class="map"/); assert.match(app, /output=embed/); assert.match(app, /Open this spot in Google Maps/);
   assert.match(app, /title: "✓ Photo saved"/); assert.match(app, /Take another photo/); assert.match(app, /Done, go to the next step/);
-  assert.match(read("privacy.html"), /See it on Google Maps/);
+  assert.match(read("privacy.html"), /the little map comes from Google, so they get that spot/);
 });

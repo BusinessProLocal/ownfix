@@ -133,6 +133,24 @@
   }
   const SHARP = 0.29;
 
+  // ---------- where a house job was done (12/26, Tom) ----------
+  // What goes on the picture. The address alone only gets "(GPS)" when the phone really was there and it's the street the
+  // phone found. Anything else shows the numbers too, so nobody can type one address and take the pictures at another.
+  const spotOf = text => { const [a, b] = String(text || "").split(",").map(Number); return Number.isFinite(a) && Number.isFinite(b) && text ? { a, b } : null; };
+  function feetApart(one, two) {
+    const rad = Math.PI / 180, y = (two.a - one.a) * rad, x = (two.b - one.b) * rad * Math.cos((one.a + two.a) / 2 * rad);
+    return Math.sqrt(x * x + y * y) * 20902231;
+  }
+  const street = text => String(text || "").toLowerCase().split(",")[0].replace(/^\s*\d+\S*\s+/, "").replace(/[^a-z0-9]/g, "");
+  function placeStamp(job, p) {
+    if (!job || !job.any) return "";
+    if (!job.spot || !p) return job.place || "";
+    const ft = Math.max(1, Math.round(p.accuracy * 3.281)), numbers = `GPS ${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)} (within ${ft} ft)`, home = spotOf(job.at);
+    if (!job.place) return numbers;
+    const there = home && feetApart(home, { a: p.latitude, b: p.longitude }) <= 500 + ft, same = street(job.found) && street(job.place) === street(job.found);
+    return there && same ? `${job.place} (GPS)` : `${job.place} · ${numbers}`;
+  }
+
   // ---------- equipment (12/26, Tom: mowers, tractors, anything you fix yourself) ----------
   // The number on the sticker, not a VIN: any length. Readers mix up O/0, Q/0, I/1 and L/1, so both sides get the same treatment.
   const plainSerial = s => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/[OQ]/g, "0").replace(/[IL]/g, "1");
@@ -227,7 +245,7 @@
     "Protective gear: safety glasses, gloves, and a mask for dust.",
   ];
 
-  const api = { sharpness, SHARP, HOUSE_SAFETY, AMAZON_TAG, SAFETY, GEAR_SAFETY, serialCheck, findSerial, needs, missingKinds, sameCar, grade, bigJump, odometerCheck, milesMatcher, lastKnownMiles, keyOf, vinCheckDigitOk, findVins, vinCheck, amazonLink, toolsUsedBefore };
+  const api = { sharpness, placeStamp, SHARP, HOUSE_SAFETY, AMAZON_TAG, SAFETY, GEAR_SAFETY, serialCheck, findSerial, needs, missingKinds, sameCar, grade, bigJump, odometerCheck, milesMatcher, lastKnownMiles, keyOf, vinCheckDigitOk, findVins, vinCheck, amazonLink, toolsUsedBefore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.TWChecks = api;
 })(typeof self !== "undefined" ? self : this);

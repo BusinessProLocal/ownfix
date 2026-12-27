@@ -13,7 +13,7 @@
   const plain = ({ blob, geo, jobId, ...p }) => p;
   function pack(job, photos) {
     const list = photos.slice().sort((a, b) => a.takenAt - b.takenAt || (a.id < b.id ? -1 : 1));
-    const { away = [], place, spot, ...rest } = job; // 12/26: the address and GPS choice stay on this phone; the stamp is on the photos
+    const { away = [], place, spot, at, found, ...rest } = job; // 12/26: the address and GPS choice stay on this phone; the stamp is on the photos
     return { job: rest, photos: list.filter(p => !staysHome(p)).map(plain), away: [...list.filter(staysHome).map(plain), ...away] };
   }
   // the same job always gives the same words, so "did anything change?" is one comparison
@@ -124,7 +124,7 @@
         // a photo that was retaken on the other phone
         if (!online.job.closedAt) for (const p of photos) if (!staysHome(p) && !keep.has(p.id)) await DB.del("photos", p.id);
         const was = (await DB.get("jobs", id)) || {};
-        await DB.put("jobs", { ...online.job, ...(was.place ? { place: was.place } : {}), ...(was.spot ? { spot: true } : {}), ...(away.length ? { away } : {}) });
+        await DB.put("jobs", { ...online.job, ...Object.fromEntries(["place", "spot", "at", "found"].filter(k => was[k]).map(k => [k, was[k]])), ...(away.length ? { away } : {}) });
         S.brought++;
       } finally { quiet--; }
       agree(online.rev, mark(pack(await DB.get("jobs", id), await DB.photosFor(id))), online.savedAt);

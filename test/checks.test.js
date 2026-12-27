@@ -195,3 +195,14 @@ test("focus check on a real photo: green when sharp, red when blurry (12/26: it 
   assert.ok(C.sharpness(sharp, W, H) >= C.SHARP);
   assert.ok(C.sharpness(blur(sharp, 3), W, H) < C.SHARP);
 });
+test("the address stamp: clean when the phone was there, with the numbers when it wasn't (Tom 12/26)", () => {
+  const job = { any: true, spot: true, place: "12 Main St, Sanford, ME", found: "14 Main St, Sanford, ME", at: "43.43900, -70.77400" };
+  const here = { latitude: 43.4391, longitude: -70.7741, accuracy: 8 }, far = { latitude: 43.45, longitude: -70.77, accuracy: 8 };
+  assert.equal(C.placeStamp(job, here), "12 Main St, Sanford, ME (GPS)", "fixing the house number is fine");
+  assert.equal(C.placeStamp(job, far), "12 Main St, Sanford, ME · GPS 43.45000, -70.77000 (within 26 ft)");
+  assert.match(C.placeStamp({ ...job, place: "9 Ocean Ave, Miami, FL" }, here), /Miami, FL · GPS 43\.43910/);
+  assert.match(C.placeStamp({ ...job, place: "", found: "" }, here), /^GPS 43\.43910/);
+  assert.equal(C.placeStamp(job, null), job.place);
+  assert.equal(C.placeStamp({ ...job, spot: false }, far), job.place);
+  assert.equal(C.placeStamp({ place: "x", spot: true }, here), "", "only a house");
+});
