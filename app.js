@@ -1659,7 +1659,7 @@ ${body}</main></body></html>`;
     const img = await createImageBitmap(blob), tall = tallOf ? tallOf(img) : img.height;
     if (tall === img.height && blob.type === "image/jpeg") return { w: img.width, h: img.height, jpeg: new Uint8Array(await blob.arrayBuffer()) };
     const c = document.createElement("canvas"), g = c.getContext("2d"); c.width = img.width; c.height = tall;
-    g.fillStyle = "#00153c"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0);
+    g.fillStyle = "#ffffff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0);
     const b = await new Promise(r => c.toBlob(r, "image/jpeg", 0.92));
     return { w: c.width, h: c.height, jpeg: new Uint8Array(await b.arrayBuffer()) };
   },
@@ -1676,7 +1676,7 @@ ${body}</main></body></html>`;
       const left = all.length - pics.length, videos = every.length - all.length;
       const lines = [j.gear ? !j.noMeter && ["Hours", hours(j.startMiles).replace(/ hours?/, "")] : ["Miles", `${miles(j.startMiles)} to ${miles(j.endMiles)}`], j.vin && [j.gear ? "Serial number" : "VIN", j.vin],
         (j.parts || []).length && ["Part numbers", j.parts.join(", ")], (j.tools || []).length && ["Tools used", j.tools.join(", ")], j.notes && ["Notes", j.notes]].filter(Boolean);
-      const logo = await fetch("logo-word.png?v=3").then(r => r.blob()).then(b => this.printable(b)).catch(() => null);
+      const logo = await fetch("logo-print.jpg?v=1").then(r => r.blob()).then(b => this.printable(b)).catch(() => null);
       const note = `Showing ${pics.length} of ${all.length} pictures.${left ? ` The owner left out ${left}.` : ""}${videos ? ` ${videos} video${videos === 1 ? " is" : "s are"} on the owner's phone.` : ""} Every picture was taken with the camera inside the OwnFix app and stamped with the date and time from the phone. The fingerprint under each one was made when it was taken, and it changes if the picture file is changed.${j.restoredAt ? " This job was brought in from a backup, and every picture matched its fingerprint." : ""} Made ${fmt(Date.now())}. ownfixapp.com`;
       doc = P.pdf({ title: j.title, thing: j.vehicle, badge: s.name, checks, lines, note, logo }, pics);
       const clean = t => String(t).replace(/[^A-Za-z0-9 ._-]/g, "").replace(/\s+/g, " ").trim().slice(0, 60);

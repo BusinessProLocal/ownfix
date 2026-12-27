@@ -6,6 +6,7 @@ const report = { title: "Kitchen (counters)", thing: "My house", badge: "PHOTO R
 
 test("the PDF has a page for the job and one for every picture, and its map of itself is right", () => {
   const photo = { name: "Before photos", when: "12/26/2026", hash: "ab".repeat(32), jpeg, w: 40, h: 30 }, s = text(P.pdf(report, [photo, photo]));
+  assert.doesNotMatch(s, / re f/, "no color behind the logo");
   assert.match(s, /^%PDF-1\.4/); assert.match(s, /%%EOF$/);
   assert.match(s, /\(Kitchen \\\(counters\\\)\) Tj/); assert.match(s, /The owner left out 1/);
   assert.equal((s.match(/\/Subtype \/Image/g) || []).length, 2);

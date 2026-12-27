@@ -42,7 +42,7 @@
     return lines;
   }
   const inPdf = s => "(" + s.replace(/[\\()]/g, "\\$&") + ")";
-  const NAVY = "0 0.082 0.235", RED = "0.784 0.063 0.18", TEXT = "0.039 0.11 0.247", DIM = "0.255 0.322 0.478";
+  const TEXT = "0.039 0.11 0.247", DIM = "0.255 0.322 0.478";
 
   // report: { title, thing, badge, checks: [{ done, name, word }], lines: [[label, text]], note, logo }
   // photos: [{ name, when, hash, jpeg, w, h }]; logo is a JPEG too: { jpeg, w, h }
@@ -53,9 +53,9 @@
     const picture = (p, x, y0, w, h) => { images.push(p); used.push(images.length); ops.push(`q ${w.toFixed(1)} 0 0 ${h.toFixed(1)} ${x.toFixed(1)} ${y0.toFixed(1)} cm /I${images.length} Do Q`); };
     const start = () => {
       ops = []; used = [];
-      ops.push(`${NAVY} rg 0 ${H - 62} ${W} 62 re f`, `${RED} rg 0 ${H - 66} ${W} 4 re f`);
-      if (report.logo) { const h = 34, w = h * report.logo.w / report.logo.h; picture(report.logo, (W - w) / 2, H - 48, w, h); }
-      else { y = H - 42; say("OwnFix", (W - width("OwnFix", 26, true)) / 2, 26, { bold: true, color: "1 1 1" }); }
+      // 12/26 (Tom): just the logo on white paper, no color behind it
+      if (report.logo) { const h = 40, w = h * report.logo.w / report.logo.h; picture(report.logo, (W - w) / 2, H - 66, w, h); }
+      else { y = H - 54; say("OwnFix", (W - width("OwnFix", 26, true)) / 2, 26, { bold: true }); }
       y = H - 94;
     };
     const end = () => pages.push({ ops: ops.join("\n"), used });
