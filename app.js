@@ -74,6 +74,7 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&a
 const miles = n => (n == null || n === "") ? "—" : Number(n).toLocaleString() + " mi";
 const hours = n => (n == null || n === "") ? "—" : Number(n).toLocaleString() + (Number(n) === 1 ? " hour" : " hours");
 const meter = x => x && x.gear ? hours : miles; // equipment runs on hours
+const MOVES = ["before", "oldpart", "during", "newpart", "receipt", "after"]; // the boxes a picture can move between
 const nameOf = (job, kind) => (job && job.any && kind === "vin" && "House number") || (job && job.gear && { odo_start: "Hour meter", vin: "Serial number" }[kind]) || KINDS[kind].name;
 const $ = id => document.getElementById(id);
 async function sha256(blob) {
@@ -430,7 +431,7 @@ const Cam = {
     const f1 = Math.round(base * 0.34), f2 = Math.round(base * 0.26);
     g.textAlign = "center"; g.textBaseline = "middle";
     g.fillStyle = "#ffffff"; g.font = `bold ${f1}px Arial`;
-    g.fillText(`OWNFIX · ${nameOf(job, kind).toUpperCase()} · ${fmt(now)}`, W / 2, H + base * 0.36, W * 0.96);
+    g.fillText(`OWNFIX · ${MOVES.includes(kind) ? "" : `${nameOf(job, kind).toUpperCase()} · `}${fmt(now)}`, W / 2, H + base * 0.36, W * 0.96);
     g.fillStyle = "#d5e0f5"; g.font = `${f2}px Arial`;
     g.fillText([job.title, job.vehicle].filter(Boolean).join(" · "), W / 2, H + base * 0.74, W * 0.96);
     if (where) g.fillText(where, W / 2, H + base * 1.12, W * 0.96);
@@ -1891,7 +1892,7 @@ ${body}</main></body></html>`;
         for (const p of x.pics.filter(p => on.has(p.id) && !(p.kind === "vin" && x.j.any && !address))) files.push({ id: p.id, type: "image/jpeg", blob: await this.buyerCopy(p, hide || !p.clean) });
         for (const p of x.vids.filter(p => on.has(p.id))) files.push({ id: p.id, type: p.blob.type.split(";")[0] || "video/webm", blob: p.blob });
       }
-      code = await Sync.shareCode({ jobs: jobs.map(x => x.j.id), thing: this.shareThing(), address, places: address ? Object.fromEntries(jobs.filter(x => x.at).map(x => [x.j.id, { place: x.at.place, word: x.at.word }])) : {}, files,
+      code = await Sync.shareCode({ jobs: jobs.map(x => x.j.id), thing: this.shareThing(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone, address, places: address ? Object.fromEntries(jobs.filter(x => x.at).map(x => [x.j.id, { place: x.at.place, word: x.at.word }])) : {}, files,
         onStep: (n, all, video) => busy(`Sending ${video ? "video" : "picture"} ${n + 1} of ${all}. Keep OwnFix open.`) });
     } catch (e) { unbusy(); await pop({ title: "That didn't work", text: esc(e.offline ? "You need a signal to make a code. Try again when you have one." : e.plain || e.status ? e.message : "Close OwnFix, open it again and try once more. Your jobs are still saved.") }); return; }
     unbusy();
@@ -2054,6 +2055,35 @@ ${body}</main></body></html>`;
     this.home();
   },
 
+  // 12/28 (Tom): "When you put a picture in, it puts a green check. You should be able to uncheck that." Wrong box = move it or take it
+  // out, until the job is finished. The picture itself never changes, so its date, time and fingerprint stay what they were.
+  async openPic(pid) {
+    const p = await DB.get("photos", pid), j = p && await DB.get("jobs", p.jobId);
+    return p && j && !j.closedAt && MOVES.includes(p.kind) ? { p, j, all: await DB.photosFor(j.id) } : null;
+  },
+  async movePic(pid) {
+    const it = await this.openPic(pid);
+    if (!it) return;
+    const { p, j, all } = it, work = all.filter(x => x.id !== pid && !["before", "receipt", "vin", "odo_start"].includes(x.kind));
+    // a picture taken after the work started can't turn into a "before"
+    const to = MOVES.filter(k => k !== p.kind && !(k === "before" && work.some(x => x.takenAt < p.takenAt)));
+    const r = await pop({ title: "Which box does it go in?", text: "It keeps the date and time you took it.", buttons: [...to.map(k => ({ text: nameOf(j, k), cls: "navy", value: k })), { text: "Cancel", cls: "ghost", value: "" }] });
+    if (!r.value) return;
+    await DB.put("photos", { ...p, kind: r.value });
+    if (r.value === "receipt" && j.noParts) { delete j.noParts; await DB.put("jobs", j); }
+    $("view").style.display = "none";
+    return this.stay(j.id);
+  },
+  async takeOut(pid) {
+    const it = await this.openPic(pid);
+    if (!it) return;
+    const { p, j, all } = it, only = p.kind === "before" && all.filter(x => x.kind === "before").length === 1 && all.some(x => !["before", "receipt", "vin", "odo_start"].includes(x.kind));
+    const r = await pop({ title: "Take this picture out?", text: `It comes off this job for good.${only ? " <b>It's your only before photo.</b> A new one will show it was taken after the work started." : ""}`, buttons: [{ text: "Keep it", cls: "gold", value: false }, { text: "Take it out", cls: "danger", value: true }] });
+    if (!r.value) return;
+    await DB.del("photos", pid);
+    $("view").style.display = "none";
+    return this.stay(j.id);
+  },
   async view(pid) {
     const p = await DB.get("photos", pid);
     const u = this.url(p.blob);
@@ -2069,7 +2099,7 @@ ${body}</main></body></html>`;
     const job = await DB.get("jobs", p.jobId);
     el.innerHTML = `<div class="zoomer"><img src="${u}" alt="${esc(nameOf(job, p.kind))}"></div><div class="info" style="margin:6px 0 0">Tap the photo to zoom in</div>
       <div class="info">${esc(nameOf(job, p.kind))} · ${fmt(p.takenAt)}${p.geo ? "<br>Location saved on this phone only. It is never shared." : ""}<br>Fingerprint ${esc(p.hash.slice(0, 16))}…</div>
-      ${job && !job.closedAt ? `<button class="btn ghost" style="max-width:300px" onclick="App.redo('${p.id}')">Retake this photo</button>` : ""}
+      ${job && !job.closedAt ? `<button class="btn ghost" style="max-width:300px" onclick="App.redo('${p.id}')">Retake this photo</button>${MOVES.includes(p.kind) ? `<div class="movers"><button class="btn navy" onclick="App.movePic('${p.id}')">Move it</button><button class="btn danger" onclick="App.takeOut('${p.id}')">Take it out</button></div>` : ""}` : ""}
       <button class="btn gold" style="max-width:300px" onclick="document.getElementById('view').style.display='none'">Close</button>`;
     el.style.display = "flex";
     // 12/26 (Tom): tap to blow it up around that spot, drag to look around, tap again to go back

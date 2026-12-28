@@ -270,3 +270,20 @@ test("a house number picture stays private even when the job has no address on i
   assert.match(app, /homes = jobs\.filter\(x => x\.at \|\| this\.houseNumber\(x\)\)/, "the address switch shows up");
   assert.match(app, /!\(p\.kind === "vin" && x\.j\.any && !address\)/, "and off leaves the picture out");
 });
+
+test("a picture in the wrong box can be moved or taken out until the job is finished (Tom 12/28)", () => {
+  const app = read("app.js");
+  assert.match(app, /const MOVES = \["before", "oldpart", "during", "newpart", "receipt", "after"\]/, "not the VIN, the miles or a video");
+  assert.match(app, /return p && j && !j\.closedAt && MOVES\.includes\(p\.kind\)/, "finished = locked");
+  assert.match(app, /k === "before" && work\.some\(x => x\.takenAt < p\.takenAt\)/, "one from after the work started can't become a before");
+  assert.match(app, /\{ \.\.\.p, kind: r\.value \}/, "nothing on the picture changes but its box");
+});
+
+test("a shared report shows the owner's time, not the buyer's (12/28)", () => {
+  const was = process.env.TZ; process.env.TZ = "UTC";
+  try {
+    const L = require("../lookup.js"), at = Date.parse("2026-12-27T03:21:00Z"), job = { gear: true, any: true, vehicle: "House", title: "Filter", startedAt: at, closedAt: at, has: {}, times: [], files: [], pictures: 0, clips: 0 };
+    assert.match(L.shareReport({ thing: "House", madeAt: at, zone: "America/New_York", jobs: [job] }, "ABCDEFGH"), /December 26, 2026[\s\S]*Dec 26, 2026, 10:21/);
+    assert.match(L.shareReport({ thing: "House", madeAt: at, zone: "Not/AZone", jobs: [job] }, "ABCDEFGH"), /December 27, 2026/, "a bad one still opens");
+  } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
+});

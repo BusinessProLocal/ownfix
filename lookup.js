@@ -27,8 +27,10 @@
   // ---- a share code's report ----
   const CALLED = { odo_start: "Starting miles", vin: "VIN photo", before: "Before", oldpart: "Old part", during: "The work", newpart: "New part", video: "Video", receipt: "Receipt", after: "After", odo_end: "Ending miles" };
   const called = (job, kind) => (job.any && kind === "vin" && "House number") || (job.gear && { odo_start: "Hour meter", vin: "Serial number" }[kind]) || CALLED[kind] || "Photo";
-  const day = t => new Date(t).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
-  const stamp = t => new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  // 12/28: dates and times read the way they did where the work got done, the same as on the pictures, wherever the buyer is
+  let zone; const inZone = o => { try { return new Intl.DateTimeFormat("en-US", { ...o, timeZone: zone }); } catch (e) { return new Intl.DateTimeFormat("en-US", o); } };
+  const day = t => inZone({ month: "long", day: "numeric", year: "numeric" }).format(new Date(t));
+  const stamp = t => inZone({ month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(t));
   const READ = { verified: "Matched the photo", unread: "Not checked yet (no signal)", photo: "In the photo, but the app couldn't read it. Zoom in to check it", notverified: "Did not match the photo" };
   const fileUrl = (code, n) => `${API}/shared/${encodeURIComponent(code)}/${Number(n)}`;
   function shareJob(job, code) {
@@ -49,6 +51,7 @@
       ${job.files.length ? `<details><summary>Fingerprints</summary><p class="fp">Each picture and video is fingerprinted when it's taken. If somebody has the original, its fingerprint has to match.<br>${job.files.map(f => `${esc(called(job, f.kind))}, ${esc(stamp(f.takenAt))}: ${esc(f.hash)}`).join("<br>")}</p></details>` : ""}</section>`;
   }
   function shareReport(report, code) {
+    zone = report.zone || undefined;
     const jobs = report.jobs.slice().sort((a, b) => b.closedAt - a.closedAt), any = jobs.some(j => !j.gear);
     return `<section class="car"><h2>OwnFix Report</h2><b class="thing">${esc(report.thing)}</b><p>${jobs.length} finished job${jobs.length === 1 ? "" : "s"}, done by the owner. Shared ${esc(day(report.madeAt))}.</p><button type="button" class="plain" id="print">Print or save it</button></section>
       ${jobs.map(j => shareJob(j, code)).join("")}
