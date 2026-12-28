@@ -30,5 +30,5 @@ test("a few jobs go in one PDF with a list on the front, and My jobs has a check
   const s = text(P.pdf([{ report: { ...short, title: "Toilet" }, photos: [photo] }, { report: { ...short, title: "Furnace filter" }, photos: [] }], logo, { title: "OwnFix Report", thing: "My house: 2 jobs" }));
   assert.equal(Number(/\/Count (\d+)/.exec(s)[1]) >= 3, true); assert.match(s, /\(OwnFix Report\) Tj/); assert.equal((s.match(/\/Subtype \/Image/g) || []).length, 2, "the logo is only in there once");
   const app = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
-  assert.match(app, /j\.closedAt \? `<div class="jobdo">/); assert.match(app, /Print all \$\{done\.length\}/); assert.match(app, /printChecked\(\)/);
+  assert.match(app, /j\.closedAt \? `<div class="jobdo">/); assert.match(app, /Print or share all \$\{done\.length\}/); assert.match(app, /printChecked\(\)/);
 });

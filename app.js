@@ -967,11 +967,11 @@ const App = {
   },
   // on My jobs: the job, and under it a check box and its own Print button
   async jobLine(j, named) {
-    return `<div class="jobline">${await this.jobRow(j, named)}${j.closedAt ? `<div class="jobdo"><label><input type="checkbox" class="jobcheck" value="${j.id}" onchange="App.checkJob(this.value, this)"><i></i>Check to print</label><button class="btn navy" onclick="App.report(['${j.id}'])">Print</button></div>` : ""}</div>`;
+    return `<div class="jobline">${await this.jobRow(j, named)}${j.closedAt ? `<div class="jobdo"><label><input type="checkbox" class="jobcheck" value="${j.id}" onchange="App.checkJob(this.value, this)"><i></i>Check it</label><button class="btn navy" onclick="App.report(['${j.id}'])">Print or share</button></div>` : ""}</div>`;
   },
   async jobs() {
     this.go("jobs"); this.checked = new Set();
-    const printAll = list => { const done = list.filter(j => j.closedAt); return done.length > 1 ? `<button class="btn ghost" onclick="App.report([${done.map(j => `'${j.id}'`).join()}])">Print all ${done.length}</button>` : ""; };
+    const printAll = list => { const done = list.filter(j => j.closedAt); return done.length > 1 ? `<button class="btn ghost" onclick="App.report([${done.map(j => `'${j.id}'`).join()}])">Print or share all ${done.length}</button>` : ""; };
     const all = (await DB.all("jobs")).sort((a, b) => (b.closedAt || b.startedAt) - (a.closedAt || a.startedAt)), mine = cars().filter(Boolean);
     let h = `<h1 class="head">My jobs</h1>`;
     if (!all.length) h += `<p class="note">No jobs yet. They show up here as soon as you start one.</p>`;
@@ -988,7 +988,7 @@ const App = {
     scrollTo(0, 0);
   },
 
-  back() { return this.screen === "share" ? this.shareBack() : this.screen === "report" ? this.jobs() : this.screen === "pick" ? this.startNew() : this.home(); }, // from a report, back to My jobs
+  back() { return this.screen === "share" ? this.shareBack() : this.screen === "report" ? (this.rep && this.rep.sharing ? this.record(true) : this.jobs()) : this.screen === "pick" ? this.startNew() : this.home(); }, // from a report, back to where he picked the jobs
   async home() {
     this.go("home"); this.then = false;
     const v = vehicle();
@@ -1330,8 +1330,31 @@ const App = {
     }
     return this.saveCar(n, v, other, { name: a.input, vin });
   },
+  // 12/28 (Tom): "It could have 3 or 4 lawnmowers. How do you know which is which?" Jobs without a VIN or serial number go by the
+  // name, so every thing gets its own. Same name as something else = ask, never mix them.
+  async ownName(v, other, next) {
+    const low = x => String(x || "").toLowerCase().trim();
+    while (true) {
+      if (other && other.vin && next.vin && C.keyOf(other) === C.keyOf(next)) { await pop({ title: "You already have that one", text: `${esc(other.name)} is already on this phone.` }); return null; }
+      const taken = other && low(other.name) === low(next.name);
+      if (!taken) {
+        if (v.name && low(v.name) === low(next.name)) return next; // its own name
+        const old = (await DB.all("jobs")).filter(j => C.sameCar(j, next) && !(j.vin && j.vin === next.vin)).length;
+        if (!old) return next;
+        const r = await pop({ title: "Is this the same one?", text: `You already have ${old} job${old === 1 ? "" : "s"} saved under <b>${esc(next.name)}</b>.`,
+          buttons: [{ text: "Yes, same one", cls: "gold", value: "same" }, { text: "No, it's a different one", cls: "ghost", value: "new" }, { text: "Cancel", cls: "ghost", value: "" }] });
+        if (!r.value) return null;
+        if (r.value === "same") return next;
+      }
+      const a = await pop({ title: "Give this one its own name", text: `${taken ? `You already have <b>${esc(next.name)}</b> on this phone. ` : ""}Add something so you can tell them apart, like the color or whose it is.`, input: { placeholder: `${next.name}, red`, value: next.name },
+        buttons: [{ text: "Save", cls: "gold", value: true }, { text: "Cancel", cls: "ghost", value: false }] });
+      if (!a.value || !a.input) return null;
+      next = { ...next, name: a.input };
+    }
+  },
   async saveCar(n, v, other, next) {
-    if (other && C.keyOf(other) === C.keyOf(next)) { await pop({ title: "You already have that one", text: `${esc(other.name)} is already on this phone.` }); return; }
+    next = await this.ownName(v, other, next);
+    if (!next) return;
     // a different vehicle doesn't keep the old one's picture (fixing the name or adding the VIN does)
     if (v.name && v.name !== next.name && (v.vin || "") !== next.vin) await DB.del("photos", CAR_PHOTOS[n]);
     setCar(n, next); Sync.touched();
@@ -1345,8 +1368,9 @@ const App = {
     const h = v.any ? { value: "no" } : await pop({ title: "Does it have an hour meter?", text: "It shows how many hours the engine has run. Most riding mowers and tractors have one.",
       buttons: [{ text: "Yes", cls: "gold", value: "yes" }, { text: "No", cls: "ghost", value: "no" }] });
     const spot = v.any ? Object.fromEntries(["place", "spot", "at", "found"].filter(k => v[k]).map(k => [k, v[k]])) : {};
-    const next = { name: a.input, vin: v.vin || "", gear: true, ...spot, ...(v.any ? { any: true } : {}), ...(v.noVin || v.any ? { noVin: true } : {}), ...(h.value === "no" ? { noMeter: true } : {}) };
-    if (other && C.keyOf(other) === C.keyOf(next)) { await pop({ title: "You already have that one", text: `${esc(other.name)} is already on this phone.` }); return; }
+    let next = { name: a.input, vin: v.vin || "", gear: true, ...spot, ...(v.any ? { any: true } : {}), ...(v.noVin || v.any ? { noVin: true } : {}), ...(h.value === "no" ? { noMeter: true } : {}) };
+    next = await this.ownName(v, other, next);
+    if (!next) return;
     setCar(n, next); Sync.touched();
     this.pickCar(n);
   },
@@ -1714,31 +1738,35 @@ const App = {
     return { v, jobs };
   },
 
-  async record() {
+  // 12/28 (Tom): "I want to be able to click on the jobs that I've done." He checks the ones that go on it. Nothing goes that isn't checked.
+  picked: new Set(),
+  async record(keep) {
     this.go("record");
     const { v, jobs } = await this.recordJobs();
+    this.picked = new Set(jobs.map(j => j.id).filter(id => jobs.length === 1 || (keep && this.picked.has(id))));
     let h = `<div class="card"><h2>OwnFix Report</h2>
       <div style="font-size:18px;font-weight:bold">${esc(v.name)}</div>${v.vin ? `<div class="note">${v.gear ? "Serial number" : "VIN"} ${esc(v.vin)}</div>` : ""}
-      <div class="note" style="margin-top:6px">${jobs.length} finished job${jobs.length === 1 ? "" : "s"}. Share it with a buyer when you sell.</div>
-      ${jobs.length ? `<button class="btn gold" onclick="App.report([${jobs.map(j => `'${j.id}'`).join()}], true)">Get a share code</button>` : ""}
-      <button class="btn ghost" onclick="App.shareRecord()">Send it as a file</button></div>`;
-    for (const j of jobs) {
-      const ph = await DB.photosFor(j.id);
-      const s = status(j, ph);
-      h += `<div class="card job" onclick="App.job('${j.id}')">
-        <div class="t">${esc(j.title)}</div>
-        <div class="m">${fmtDate(j.startedAt)}${j.gear && j.noMeter ? "" : " · " + meter(j)(j.startMiles)}${j.endMiles != null ? " → " + miles(j.endMiles) : ""}</div>
-        <div class="checks">${checkLine(j.gear ? "Hours" : "Miles", j.startCheck)}${checkLine(nameOf(j, "vin"), j.vinCheck)}</div>
-        <div class="m">${ph.concat(j.away || []).filter(p => p.kind !== "video").length} photos · ${ph.concat(j.away || []).filter(p => p.kind === "video").length} videos${(j.tools || []).length ? " · tools: " + esc(j.tools.join(", ")) : ""}</div>
-        ${s.pill}</div>`;
-    }
-    $("main").innerHTML = h;
-    scrollTo(0, 0);
+      <div class="note" style="margin-top:6px">${jobs.length > 1 ? "Check the jobs you want on the report. They only see the ones you check." : "Send it to a buyer or your warranty company."}</div>
+      ${jobs.length > 1 ? `<div class="jobdo" style="padding:10px 0 0"><label><input type="checkbox" id="pickAll" onchange="App.pickJobs(this.checked)"><i></i>All ${jobs.length} jobs</label></div>` : ""}</div>`;
+    for (const j of jobs) h += `<div class="jobline">${await this.jobRow(j)}<div class="jobdo"><label><input type="checkbox" class="pickjob" value="${j.id}" onchange="App.pickJob(this.value, this.checked)"><i></i>Put it on the report</label></div></div>`;
+    $("main").innerHTML = h + `<div class="stick two" id="pickBar" style="display:none"><button class="btn navy" onclick="App.shareRecord()">Send as a file</button><button class="btn gold" id="pickGo" onclick="App.report(App.pickedIds(), true)"></button></div>`;
+    this.showPicked(); scrollTo(0, 0);
+  },
+  pickedIds() { return [...document.querySelectorAll(".pickjob")].map(b => b.value).filter(id => this.picked.has(id)); },
+  pickJob(id, on) { if (on) this.picked.add(id); else this.picked.delete(id); this.showPicked(); },
+  pickJobs(on) { for (const b of document.querySelectorAll(".pickjob")) if (on) this.picked.add(b.value); else this.picked.delete(b.value); this.showPicked(); },
+  showPicked() {
+    const boxes = [...document.querySelectorAll(".pickjob")], n = this.pickedIds().length;
+    for (const b of boxes) b.checked = this.picked.has(b.value);
+    if ($("pickAll")) $("pickAll").checked = n === boxes.length;
+    $("pickBar").style.display = n ? "" : "none";
+    $("pickGo").textContent = n === 1 && boxes.length === 1 ? "Get a share code" : `Share ${n} job${n === 1 ? "" : "s"}`;
   },
 
   async shareRecord() {
+    const want = this.pickedIds();
     busy("Building your OwnFix Report…");
-    const { v, jobs } = await this.recordJobs();
+    const { v, jobs: every } = await this.recordJobs(), jobs = every.filter(j => want.includes(j.id));
     // photos from before v7 have the location printed in the strip at the bottom, so the shared copy leaves the strip off
     const small = async (p) => {
       try {
@@ -1896,7 +1924,7 @@ ${body}</main></body></html>`;
   // check boxes on My jobs
   checked: new Set(),
   checkJob(id, box) { if (box.checked) this.checked.add(id); else this.checked.delete(id); this.showBar(); },
-  showBar() { const n = this.checked.size, bar = $("jobBar"); bar.style.display = n ? "block" : "none"; bar.firstElementChild.textContent = `Print ${n} job${n === 1 ? "" : "s"}`; },
+  showBar() { const n = this.checked.size, bar = $("jobBar"); bar.style.display = n ? "block" : "none"; bar.firstElementChild.textContent = `Print or share ${n} job${n === 1 ? "" : "s"}`; },
   printChecked() { const order = [...document.querySelectorAll(".jobcheck")].map(b => b.value); return this.report(order.filter(id => this.checked.has(id))); },
   // a picture ready for the PDF. Ones from before 12/24 have the location printed on them, so that strip comes off.
   async printable(blob, tallOf) {

@@ -242,3 +242,25 @@ test("the first open says Google Play or the website, and a reload or a retry ca
   }
   const tab = phone(); await tab.open("", { standalone: false }); assert.equal(tab.sent.length, 0, "just looking at the website isn't an install");
 });
+
+test("he picks which jobs go on the report, and only those go (Tom 12/28)", () => {
+  const app = read("app.js"), rec = app.slice(app.indexOf("async record(keep)"), app.indexOf("async shareRecord()"));
+  assert.match(rec, /Put it on the report/); assert.match(rec, /App\.report\(App\.pickedIds\(\), true\)/);
+  assert.match(rec, /jobs\.length === 1 \|\| \(keep && this\.picked\.has\(id\)\)/, "nothing is checked for him unless there's only one job");
+  assert.match(app, /jobs = every\.filter\(j => want\.includes\(j\.id\)\)/, "the file has the same picks");
+});
+
+test("two things never share a name, so their jobs can't mix (Tom 12/28)", async () => {
+  const app = read("app.js"), at = app.indexOf("async ownName("), code = app.slice(at, app.indexOf("  async saveCar(", at)).trim().replace(/,$/, ""), C = require("../checks.js");
+  const run = (jobs, answers) => { const asked = []; const o = new Function("DB", "C", "esc", "pop", `return { ${code} }`)({ all: async () => jobs }, C, x => x, async q => { asked.push(q.title); return answers.shift(); }); return { o, asked }; };
+  const mower = { name: "Red Toro", vin: "", gear: true };
+  let t = run([], [{ value: true, input: "red toro " }, { value: true, input: "Mom's Toro" }]);
+  assert.equal((await t.o.ownName({}, mower, { ...mower })).name, "Mom's Toro"); assert.equal(t.asked.length, 2, "the same name again gets asked again");
+  t = run([], [{ value: true, input: "Mom's Toro" }]);
+  assert.equal((await t.o.ownName({}, { ...mower, vin: "SER123456" }, { ...mower })).name, "Mom's Toro", "a serial number on one doesn't let the name through");
+  t = run([{ vehicle: "Red Toro", vin: "" }], [{ value: "new" }, { value: true, input: "New Toro" }]);
+  assert.equal((await t.o.ownName({}, null, { ...mower })).name, "New Toro", "one he took off keeps its own jobs");
+  t = run([{ vehicle: "Red Toro", vin: "" }], [{ value: "same" }]); assert.equal((await t.o.ownName({}, null, { ...mower })).name, "Red Toro");
+  t = run([{ vehicle: "Red Toro", vin: "" }], []); assert.equal((await t.o.ownName(mower, null, { ...mower, noMeter: true })).name, "Red Toro", "changing something else doesn't ask");
+  const V = "5J8YD7H52LL001543"; t = run([{ vehicle: "2020 Acura MDX", vin: V }], []); assert.ok(await t.o.ownName({}, null, { name: "2020 Acura MDX", vin: V }), "the same VIN is the same car"); assert.equal(t.asked.length, 0);
+});
