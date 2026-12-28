@@ -217,3 +217,28 @@ test("a new job starts with what you're working on, and adding one there goes ri
   assert.equal(app.split('onclick="App.newJob()"').length, 1); assert.match(app, /What are you working on\?/); assert.match(app, /if \(second && cars\(\)\[0\] && cars\(\)\[1\]\) return/);
   assert.equal((html.match(/^  \.pick \{/gm) || []).length, 1, "the job list and the photo boxes on a report have their own looks");
 });
+
+test("the first open says Google Play or the website, and a reload or a retry can't change it", async () => {
+  const app = read("app.js"), start = app.indexOf('  if (matchMedia("(display-mode: standalone)")'), code = app.slice(start, app.indexOf("\n})();", start));
+  const phone = () => {
+    const kept = new Map(), sent = [];
+    const open = async (referrer, { online = true, standalone = true } = {}) => {
+      const run = new Function("matchMedia", "navigator", "localStorage", "document", "Sync", "crypto", code);
+      run(() => ({ matches: standalone }), {}, { getItem: k => kept.has(k) ? kept.get(k) : null, setItem: (k, v) => kept.set(k, v) }, { referrer },
+        { call: (url, o) => { sent.push(o.body); return online ? Promise.resolve() : Promise.reject(new Error("offline")); } }, require("node:crypto").webcrypto);
+      await new Promise(r => setTimeout(r));
+    };
+    return { open, sent };
+  };
+  const play = phone();
+  await play.open("android-app://com.ownfixapp.app/", { online: false });
+  await play.open(""); // the retry, after a reload
+  await play.open(""); // counted already: nothing more is sent
+  assert.deepEqual(play.sent.map(b => b.from), ["play", "play"]);
+  assert.equal(play.sent[0].id, play.sent[1].id);
+  assert.deepEqual(Object.keys(play.sent[0]).sort(), ["from", "id"], "nothing about the person");
+  for (const r of ["", "https://ownfixapp.com/", "android-app://com.ownfixapp.apple/", "android-app://com.google.android.gm/", "https://x.com/?android-app://com.ownfixapp.app"]) {
+    const web = phone(); await web.open(r); assert.deepEqual(web.sent.map(b => b.from), ["web"], r);
+  }
+  const tab = phone(); await tab.open("", { standalone: false }); assert.equal(tab.sent.length, 0, "just looking at the website isn't an install");
+});

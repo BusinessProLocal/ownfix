@@ -1996,6 +1996,9 @@ ${body}</main></body></html>`;
   if (matchMedia("(display-mode: standalone)").matches || navigator.standalone) {
     let id = localStorage.getItem("tw_phone");
     if (!id) localStorage.setItem("tw_phone", id = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join(""));
-    if (!localStorage.getItem("tw_counted")) Sync.call("/opened", { method: "POST", body: { id } }).then(() => localStorage.setItem("tw_counted", "1")).catch(() => {});
+    // 12/28 (Tom): and whether it's the Google Play app or the one from the website. Kept from the very first open, so a reload or a retry can't change it.
+    let from = localStorage.getItem("tw_from");
+    if (!from) localStorage.setItem("tw_from", from = /^android-app:\/\/com\.ownfixapp\.app(\/|$)/.test(document.referrer) ? "play" : "web");
+    if (!localStorage.getItem("tw_counted")) Sync.call("/opened", { method: "POST", body: { id, from } }).then(() => localStorage.setItem("tw_counted", "1")).catch(() => {});
   }
 })();
