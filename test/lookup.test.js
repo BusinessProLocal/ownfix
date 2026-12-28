@@ -43,7 +43,7 @@ test("the owner's side: the address starts off, off means off the photos too, an
   const app = read("app.js"), page = read("lookup.html"), privacy = read("privacy.html");
   assert.match(app, /sharing: !!sharing, address: false/);
   assert.match(app, /const hide = !!x\.at && !address;/);
-  assert.match(app, /!\(hide && p\.kind === "vin"\)\)\) files\.push\(\{ id: p\.id, type: "image\/jpeg", blob: await this\.buyerCopy\(p, hide \|\| !p\.clean\) \}\)/);
+  assert.match(app, /!\(p\.kind === "vin" && x\.j\.any && !address\)\)\) files\.push\(\{ id: p\.id, type: "image\/jpeg", blob: await this\.buyerCopy\(p, hide \|\| !p\.clean\) \}\)/);
   assert.match(app, /App\.endCode\('\$\{c\.code\}'\)">Turn it off/);
   for (const [, src] of page.matchAll(/<script src="([^"]+)"/g)) assert.ok(read("sw.js").includes(`"${src}"`), src);
   assert.match(privacy, /Share codes:[\s\S]*address and GPS stay off a share code unless you turn them on/);

@@ -1857,19 +1857,21 @@ ${body}</main></body></html>`;
   // photos", and the videos. The house address and GPS stay off unless he turns them on, and off takes them off the photos too. ----
   shareBack() { return this.report(this.rep.ids, this.rep.sharing); },
   shareSetup() {
-    const { jobs, on, address } = this.rep, pics = jobs.flatMap(x => x.pics).filter(p => on.has(p.id)), vids = jobs.flatMap(x => x.vids).filter(p => on.has(p.id)), homes = jobs.filter(x => x.at);
+    const { jobs, on, address } = this.rep, pics = jobs.flatMap(x => x.pics).filter(p => on.has(p.id)), vids = jobs.flatMap(x => x.vids).filter(p => on.has(p.id)), homes = jobs.filter(x => x.at || this.houseNumber(x)), places = [...new Set(homes.filter(x => x.at).map(x => x.at.place))];
     this.go("share");
     const some = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
     $("main").innerHTML = `<div class="card"><h2>Get a share code</h2>
       <p class="note">Give somebody the code and they see this report on their phone or computer. They don't need the app.</p>
       <div style="font-size:18px;font-weight:bold">${esc(this.shareThing())}</div><div class="note">${some(jobs.length, "job")}, ${some(pics.length, "picture")}, ${some(vids.length, "video")}</div></div>
       ${homes.length ? `<div class="card"><h2>Address and GPS</h2><button class="switch ${address ? "on" : ""}" role="switch" aria-checked="${address}" onclick="App.rep.address = !App.rep.address; App.shareSetup()"><b>Show the address</b><span>${address ? "On" : "Off"}</span><i></i></button>
-        <p class="note" style="margin-bottom:0">${address ? `They'll see <b>${esc([...new Set(homes.map(x => x.at.place))].join("; "))}</b>, and the address and GPS stamp stays on the photos.` : "We take the address and GPS stamp off the photos and leave out the house number picture."}</p></div>` : ""}
+        <p class="note" style="margin-bottom:0">${address ? (places.length ? `They'll see <b>${esc(places.join("; "))}</b>, and the address and GPS stamp stays on the photos.` : "They'll see the house number picture.") : places.length ? "We take the address and GPS stamp off the photos and leave out the house number picture." : "We leave out the house number picture."}</p></div>` : ""}
       <div class="card"><h2>What they see</h2><p class="note" style="margin:0"><b>Everything on the report:</b> the jobs, dates, ${jobs.some(x => !x.j.gear) ? "VIN, miles, " : jobs.some(x => x.j.vin) ? "serial number, " : ""}notes, tools, parts, receipts, pictures and videos.<br><br><b>Never:</b> your name or email${homes.length && !address ? ", or the address" : ""}. Look over your notes, job names and receipts for anything private, like a card number.</p></div>
       <button class="btn gold" onclick="App.makeCode()">Get the code</button>
       <button class="btn ghost" onclick="App.back()">Leave out a picture</button>`;
     scrollTo(0, 0);
   },
+  // 12/28: a house number picture is the address, even on a job where he never typed one or had the GPS off
+  houseNumber(x) { return !!x.j.any && x.pics.some(p => p.kind === "vin"); },
   shareThing() { const things = [...new Set(this.rep.jobs.map(x => x.j.vehicle))]; return things.length > 2 ? `${things.length} things` : things.join(" and "); },
   async makeCode() {
     if (!Sync.on()) {
@@ -1886,7 +1888,7 @@ ${body}</main></body></html>`;
       const files = [];
       for (const x of jobs) {
         const hide = !!x.at && !address;
-        for (const p of x.pics.filter(p => on.has(p.id) && !(hide && p.kind === "vin"))) files.push({ id: p.id, type: "image/jpeg", blob: await this.buyerCopy(p, hide || !p.clean) });
+        for (const p of x.pics.filter(p => on.has(p.id) && !(p.kind === "vin" && x.j.any && !address))) files.push({ id: p.id, type: "image/jpeg", blob: await this.buyerCopy(p, hide || !p.clean) });
         for (const p of x.vids.filter(p => on.has(p.id))) files.push({ id: p.id, type: p.blob.type.split(";")[0] || "video/webm", blob: p.blob });
       }
       code = await Sync.shareCode({ jobs: jobs.map(x => x.j.id), thing: this.shareThing(), address, places: address ? Object.fromEntries(jobs.filter(x => x.at).map(x => [x.j.id, { place: x.at.place, word: x.at.word }])) : {}, files,

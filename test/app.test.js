@@ -264,3 +264,9 @@ test("two things never share a name, so their jobs can't mix (Tom 12/28)", async
   t = run([{ vehicle: "Red Toro", vin: "" }], []); assert.equal((await t.o.ownName(mower, null, { ...mower, noMeter: true })).name, "Red Toro", "changing something else doesn't ask");
   const V = "5J8YD7H52LL001543"; t = run([{ vehicle: "2020 Acura MDX", vin: V }], []); assert.ok(await t.o.ownName({}, null, { name: "2020 Acura MDX", vin: V }), "the same VIN is the same car"); assert.equal(t.asked.length, 0);
 });
+
+test("a house number picture stays private even when the job has no address on it (Tom 12/28)", () => {
+  const app = read("app.js");
+  assert.match(app, /homes = jobs\.filter\(x => x\.at \|\| this\.houseNumber\(x\)\)/, "the address switch shows up");
+  assert.match(app, /!\(p\.kind === "vin" && x\.j\.any && !address\)/, "and off leaves the picture out");
+});
