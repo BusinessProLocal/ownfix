@@ -147,6 +147,10 @@
   .ppicks { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:4px 0 12px; }
   .ppick { position:relative; padding:0 0 8px; font:inherit; font-size:13px; color:var(--text); background:#fff; border:2px solid var(--line); border-radius:12px; overflow:hidden; }
   .ppick img { display:block; width:100%; aspect-ratio:1; object-fit:cover; opacity:.3; margin-bottom:6px; } .ppick.on img { opacity:1; } .ppick.on { border-color:var(--text); }
+  .vpic { display:grid; place-items:center; width:100%; aspect-ratio:1; margin-bottom:6px; background:var(--navy); color:#fff; font-size:22px; opacity:.45; } .ppick.on .vpic { opacity:1; }
+  .stick.two { display:grid; grid-template-columns:1fr 1fr; gap:10px; } .stick.two .btn { margin:0; padding:15px 6px; } .stick.two .btn:only-child { grid-column:1 / -1; }
+  .bigcode { display:block; margin:6px 0 12px; font:700 38px/1.2 var(--head); letter-spacing:3px; color:var(--text); }
+  .codeline { margin-top:12px; padding-top:12px; border-top:1px solid var(--line); } .codeline .link { font:700 24px/1.2 var(--head); letter-spacing:2px; } .codeline small { display:block; margin:4px 0 0; color:var(--dim); font-size:14px; } .codeline .btn { margin:10px 0 0; padding:11px; }
   .ppick i { position:absolute; top:8px; left:8px; width:32px; height:32px; display:grid; place-items:center; background:#fff; color:var(--text); border:2px solid var(--text); border-radius:4px; font:700 24px/1 Arial,sans-serif; }
   .tapnote { text-align:center; font-size:15px; margin:4px 0 12px; }
   .conf { margin:16px 0 0; font:700 20px/1.2 var(--head); text-align:center; }
@@ -227,8 +231,8 @@
 <script src="checks.js?v=15"></script>
 <script src="joblist.js?v=9"></script>
 <script src="backup.js?v=8"></script>
-<script src="sync.js?v=16"></script>
+<script src="sync.js?v=17"></script>
 <script src="package.js?v=3"></script>
-<script src="app.js?v=40"></script>
+<script src="app.js?v=41"></script>
 </body>
 </html>

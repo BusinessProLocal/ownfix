@@ -24,5 +24,27 @@ test("the lookup is off until the owner says yes, and privacy says what shows", 
   assert.match(app, /Turn on the VIN lookup\?/);
   assert.match(app, /never see:<\/b> your name, email, address, notes, photos or receipts/);
   assert.match(privacy, /It's off until you turn it on, one vehicle at a time/);
-  for (const f of ["lookup.html", "lookup.js?v=1"]) assert.ok(read("sw.js").includes(`"${f}"`));
+  for (const f of ["lookup.html", "lookup.js?v=2"]) assert.ok(read("sw.js").includes(`"${f}"`));
+});
+
+// ---- share codes (Tom 12/28) ----
+const { shareReport } = require("../lookup.js");
+const house = over => ({ title: "New water heater", vehicle: "My house", vin: "", gear: true, any: true, noVin: true, noMeter: true, ver: 7, startedAt: 1.79e12, closedAt: 1.7901e12, startMiles: null, endMiles: null, notes: "Shut the water off first", tools: ["Torch"], parts: ["P-1"],
+  has: { before: 2, after: 1, video: 1 }, times: [{ kind: "before", takenAt: 1.79e12 }, { kind: "after", takenAt: 1.79e12 + 18e5 }], pictures: 3, clips: 1,
+  files: [{ n: 0, kind: "before", takenAt: 1.79e12, type: "image/jpeg", hash: "a".repeat(64) }, { n: 1, kind: "after", takenAt: 1.79e12, type: "image/jpeg", hash: "b".repeat(64) }, { n: 2, kind: "video", takenAt: 1.79e12, type: "video/mp4", hash: "c".repeat(64) }], ...over });
+test("a share code shows the whole report, with the photos, the video, and how many were left out", () => {
+  const html = shareReport({ thing: "My house", madeAt: 1.79e12, jobs: [house()] }, "ABCD2345");
+  for (const word of ["My house", "New water heater", "Shut the water off first", "Torch", "P-1", "30 min", "shared/ABCD2345/0", "shared/ABCD2345/1", "<video controls", "The owner left out 1 picture."]) assert.ok(html.includes(word), word);
+  assert.ok(!/Address|House number/.test(html), "no address unless it was sent");
+  assert.match(shareReport({ thing: "x", madeAt: 1, jobs: [house({ place: "60 Main St", word: "Confirmed by the GPS" })] }, "ABCD2345"), /60 Main St \(Confirmed by the GPS\)/);
+  assert.doesNotMatch(shareReport({ thing: "<img src=x>", madeAt: 1, jobs: [house({ notes: "<script>x</script>", tools: ["<img src=x onerror=1>"] })] }, "ABCD2345"), /<script|<img src=x/);
+});
+test("the owner's side: the address starts off, off means off the photos too, and every code can be turned off", () => {
+  const app = read("app.js"), page = read("lookup.html"), privacy = read("privacy.html");
+  assert.match(app, /sharing: !!sharing, address: false/);
+  assert.match(app, /const hide = !!x\.at && !address;/);
+  assert.match(app, /!\(hide && p\.kind === "vin"\)\)\) files\.push\(\{ id: p\.id, type: "image\/jpeg", blob: await this\.buyerCopy\(p, hide \|\| !p\.clean\) \}\)/);
+  assert.match(app, /App\.endCode\('\$\{c\.code\}'\)">Turn it off/);
+  for (const [, src] of page.matchAll(/<script src="([^"]+)"/g)) assert.ok(read("sw.js").includes(`"${src}"`), src);
+  assert.match(privacy, /Share codes:[\s\S]*address and GPS stay off a share code unless you turn them on/);
 });

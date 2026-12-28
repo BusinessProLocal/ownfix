@@ -1,10 +1,12 @@
 // OwnFix VIN lookup (Tom 12/27): type a VIN, see its finished jobs if the owner turned the lookup on.
+// Share codes (Tom 12/28): type the code the owner gave you, see the whole report, with the photos and videos.
 (function (root) {
   const C = typeof module !== "undefined" && module.exports ? require("./checks.js") : root.TWChecks;
   const API = "https://business-pro-local.onrender.com/api/truewrench";
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = n => Number(n).toLocaleString("en-US");
-  const NAMES = { gold: "GOLD RECORD", solid: "SOLID RECORD", notverified: "NOT VERIFIED", waiting: "WAITING TO BE CHECKED", incomplete: "INCOMPLETE RECORD" };
+  const J = typeof module !== "undefined" && module.exports ? require("./joblist.js") : root.TWJobs;
+  const NAMES = { gold: "GOLD RECORD", solid: "SOLID RECORD", photo: "PHOTO RECORD", notverified: "NOT VERIFIED", waiting: "WAITING TO BE CHECKED", incomplete: "INCOMPLETE RECORD" };
   const KINDS = ["odo_start", "vin", "before", "receipt", "after", "odo_end"];
   function jobCard(row, vin) {
     const job = { ...row, vin, closedAt: 1 }, n = k => row.has[k] || 0;
@@ -22,19 +24,50 @@
       ${out.jobs.map(j => jobCard(j, out.vin)).join("")}
       <section><h2>Good to know</h2><p>The owner did this work and took the photos. OwnFix checks the VIN and miles against them. We don't inspect the vehicle, and there may be other work that isn't here.</p><p>Want to see the photos and receipts? Ask the owner for their OwnFix Report.</p></section>`;
   }
+  // ---- a share code's report ----
+  const CALLED = { odo_start: "Starting miles", vin: "VIN photo", before: "Before", oldpart: "Old part", during: "The work", newpart: "New part", video: "Video", receipt: "Receipt", after: "After", odo_end: "Ending miles" };
+  const called = (job, kind) => (job.any && kind === "vin" && "House number") || (job.gear && { odo_start: "Hour meter", vin: "Serial number" }[kind]) || CALLED[kind] || "Photo";
+  const day = t => new Date(t).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  const stamp = t => new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  const READ = { verified: "Matched the photo", unread: "Not checked yet (no signal)", photo: "In the photo, but the app couldn't read it. Zoom in to check it", notverified: "Did not match the photo" };
+  const fileUrl = (code, n) => `${API}/shared/${encodeURIComponent(code)}/${Number(n)}`;
+  function shareJob(job, code) {
+    const n = k => job.has[k] || 0, missing = C.missingKinds(job, KINDS, n), { grade } = C.grade(job, n, missing), span = J.spanText(J.workSpan(job.times));
+    const mi = !job.gear && job.startMiles != null, moved = job.endMiles != null && job.endMiles !== job.startMiles, pics = job.files.filter(f => f.type === "image/jpeg"), vids = job.files.filter(f => f.type !== "image/jpeg");
+    const rows = [[job.any ? "For" : job.gear ? "Equipment" : "Vehicle", job.vehicle], job.vin && !job.any && [job.gear ? "Serial number" : "VIN", job.vin], job.place && ["Address", `${job.place}${job.word ? ` (${job.word})` : ""}`],
+      mi && ["Miles", `${num(job.startMiles)}${moved ? ` to ${num(job.endMiles)}` : ""}`], job.gear && !job.noMeter && job.startMiles != null && ["Hours", num(job.startMiles)], ["Started", stamp(job.startedAt)], ["Finished", stamp(job.closedAt)],
+      span && ["Before to after photos", span], (job.parts || []).length && ["Part numbers", job.parts.join(", ")], job.noParts && ["Parts", "No parts bought"], (job.tools || []).length && ["Tools used", job.tools.join(", ")]].filter(Boolean);
+    const checks = [[job.gear ? "Hours" : "Starting miles", job.startCheck], ["Ending miles", job.gear ? "" : job.endCheck], [job.any ? "House number" : job.gear ? "Serial number" : "VIN", job.any && !job.files.some(f => f.kind === "vin") ? "" : job.vinCheck]].filter(([, v]) => READ[v]);
+    const left = job.pictures - pics.length, more = job.clips - vids.length;
+    return `<section class="job"><h2>${esc(job.title)}</h2><p>${esc(day(job.closedAt))}</p><span class="pill ${grade}">${NAMES[grade] || ""}</span>
+      <dl>${rows.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl>
+      ${checks.length ? `<ul class="ticks">${checks.map(([t, v]) => `<li><i aria-hidden="true">${v === "verified" ? "&#10003;" : ""}</i><span>${t}: ${READ[v].charAt(0).toLowerCase() + READ[v].slice(1)}</span></li>`).join("")}</ul>` : ""}
+      ${job.notes ? `<h3>Notes</h3><p class="notes">${esc(job.notes)}</p>` : ""}
+      ${pics.length ? `<h3>Pictures</h3><div class="pics">${pics.map(f => `<figure><button type="button" class="pic" data-pic="${Number(f.n)}" aria-label="${esc(called(job, f.kind))}, see it bigger"><img src="${fileUrl(code, f.n)}" alt="${esc(called(job, f.kind))}" loading="lazy"></button><figcaption><b>${esc(called(job, f.kind))}</b><br>${esc(stamp(f.takenAt))}</figcaption></figure>`).join("")}</div>` : ""}
+      ${vids.length ? `<h3>Video${vids.length > 1 ? "s" : ""}</h3>${vids.map(f => `<video controls playsinline preload="metadata" src="${fileUrl(code, f.n)}"></video><p class="cap">${esc(stamp(f.takenAt))}</p>`).join("")}` : ""}
+      ${left > 0 || more > 0 ? `<p class="cap">The owner left out ${[left > 0 && `${left} picture${left > 1 ? "s" : ""}`, more > 0 && `${more} video${more > 1 ? "s" : ""}`].filter(Boolean).join(" and ")}.</p>` : ""}
+      ${job.files.length ? `<details><summary>Fingerprints</summary><p class="fp">Each picture and video is fingerprinted when it's taken. If somebody has the original, its fingerprint has to match.<br>${job.files.map(f => `${esc(called(job, f.kind))}, ${esc(stamp(f.takenAt))}: ${esc(f.hash)}`).join("<br>")}</p></details>` : ""}</section>`;
+  }
+  function shareReport(report, code) {
+    const jobs = report.jobs.slice().sort((a, b) => b.closedAt - a.closedAt), any = jobs.some(j => !j.gear);
+    return `<section class="car"><h2>OwnFix Report</h2><b class="thing">${esc(report.thing)}</b><p>${jobs.length} finished job${jobs.length === 1 ? "" : "s"}, done by the owner. Shared ${esc(day(report.madeAt))}.</p><button type="button" class="plain" id="print">Print or save it</button></section>
+      ${jobs.map(j => shareJob(j, code)).join("")}
+      <section><h2>Good to know</h2><p>The owner did this work and took the photos and videos with the camera inside the OwnFix app. The app stamps the date and time.${any ? " It checks the VIN and miles against the photos." : ""} We don't inspect anything, and there may be other work that isn't here.</p></section>`;
+  }
   async function carName(vin) {
     try {
       const r = await fetch(`https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/${encodeURIComponent(vin)}?format=json`, { signal: AbortSignal.timeout(6000) }), x = ((await r.json()).Results || [])[0] || {};
       return [x.ModelYear, String(x.Make || "").toLowerCase().replace(/\b\w/g, c => c.toUpperCase()), x.Model].filter(Boolean).join(" ");
     } catch (e) { return ""; }
   }
-  if (typeof module !== "undefined" && module.exports) { module.exports = { results }; return; }
+  if (typeof module !== "undefined" && module.exports) { module.exports = { results, shareReport }; return; }
   const $ = id => document.getElementById(id), say = t => { $("msg").textContent = t; };
   $("form").addEventListener("submit", async e => {
     e.preventDefault();
     const vin = $("vin").value.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    $("out").innerHTML = "";
-    if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return say(vin.length !== 17 ? `A VIN is 17 letters and numbers. You typed ${vin.length}.` : "A VIN never has an I, O or Q. Check for a 1 or a 0.");
+    $("out").innerHTML = ""; document.body.classList.remove("has-report");
+    if (vin.length <= 9) return openCode(vin);
+    if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return say(vin.length !== 17 ? `A share code is 8 letters and numbers, and a VIN is 17. You typed ${vin.length}.` : "A VIN never has an I, O or Q. Check for a 1 or a 0.");
     $("vin").value = vin; $("go").disabled = true; say("Looking it up…");
     try {
       const r = await fetch(API + "/lookup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ vin }), signal: AbortSignal.timeout(70000) });
@@ -44,4 +77,25 @@
     } catch (err) { say("Couldn't reach OwnFix. Check your signal and try again."); }
     $("go").disabled = false;
   });
+  async function openCode(code) {
+    if (code.length !== 8) return say(code ? `A share code is 8 letters and numbers, and a VIN is 17. You typed ${code.length}.` : "Type a share code or a VIN first.");
+    if (/[01ILO]/.test(code)) return say("A share code never has a 0, 1, I, L or O. Check it again.");
+    $("vin").value = `${code.slice(0, 4)}-${code.slice(4)}`; $("go").disabled = true; say("Opening the report\u2026");
+    try {
+      const r = await fetch(API + "/shared", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }), signal: AbortSignal.timeout(70000) });
+      const out = await r.json();
+      if (!out.success) say(out.error);
+      else { say(""); $("out").innerHTML = shareReport(out.report, code); document.body.classList.add("has-report"); $("out").scrollIntoView({ behavior: "smooth" }); }
+    } catch (err) { say("Couldn't reach OwnFix. Check your signal and try again."); }
+    $("go").disabled = false;
+  }
+  $("out").addEventListener("click", e => {
+    if (e.target.closest("#print")) return void print();
+    const b = e.target.closest("[data-pic]"); if (!b) return;
+    $("bigpic").src = b.querySelector("img").src; $("bigpic").alt = b.querySelector("img").alt; $("big").showModal();
+  });
+  $("big").addEventListener("click", () => $("big").close());
+  // the link the owner sent: lookup.html#CODE (after the #, so no website ever gets the code in its records)
+  const fromLink = () => { const code = decodeURIComponent(location.hash.slice(1)).toUpperCase().replace(/[^A-Z0-9]/g, ""); if (code.length === 8) openCode(code); };
+  addEventListener("hashchange", fromLink); fromLink();
 })(typeof self !== "undefined" ? self : this);

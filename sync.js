@@ -1,6 +1,6 @@
 // OwnFix online records (12/24, Tom): a private copy of every job, saved to the owner's account whenever there's signal.
 // The phone stays in charge: everything works with no signal, and nothing here ever holds up a job.
-// What never leaves the phone: videos, and any location (including older photos that have it printed on them).
+// What never leaves the phone on its own: videos (only if the owner puts one on a share code), and any location (including older photos that have it printed on them).
 (function (root) {
   const KEY = "tw_online";
   // 12/24 (Tom): two cars. Each has its own place on the phone, its own picture and its own place online.
@@ -61,6 +61,7 @@
       for (const id of s.deleted || []) { await call(`/jobs/${id}/delete`, { method: "POST", body: {} }); update(x => { x.deleted = x.deleted.filter(d => d !== id); delete x.jobs[id]; }); }
       const online = await call("/record"); still();
       if (online.shared) update(x => { x.shared = online.shared; }); // 12/27: the VINs with the lookup turned on
+      if (online.shares) update(x => { x.codes = online.shares; }); // 12/28: the share codes that work right now
       const gone = new Set(online.gone || []);
       const mine = (await DB.all("jobs")).sort((a, b) => b.startedAt - a.startedAt);
       const theirs = Object.entries(online.jobs).sort((a, b) => b[1].job.startedAt - a[1].job.startedAt).map(([id]) => id);
@@ -173,6 +174,27 @@
       // 12/27 (Tom): the VIN lookup, on or off for one VIN
       shares: vin => !!vin && ((state() || {}).shared || []).includes(vin),
       async share(vin, on) { const out = await call("/share", { method: "POST", body: { vin, on } }); update(x => { x.shared = out.shared; }); return out; },
+      // 12/28 (Tom): share codes. files: [{ id, type, blob }], already the copies a buyer should get
+      codes: () => (state() || {}).codes || [],
+      async shareCode({ files, onStep = () => {}, ...what }) {
+        const { code, piece } = await call("/shares", { method: "POST", body: { ...what, files: files.map(f => ({ id: f.id, type: f.type, size: f.blob.size })) } });
+        try {
+          for (const [n, f] of files.entries()) {
+            onStep(n, files.length, f.type !== "image/jpeg");
+            for (let part = 0; part * piece < f.blob.size; part++) {
+              const bit = f.blob.slice(part * piece, (part + 1) * piece), hash = await sha256(bit);
+              for (let go = 1; ; go++) { // a dropped signal gets two more tries
+                try { await call(`/shares/${code}/files/${n}/${part}?sha256=${hash}`, { method: "POST", raw: bit, type: f.type }); break; }
+                catch (e) { if (go > 2 || !(e.offline || e.status === 422 || e.status >= 500)) throw e; await new Promise(r => setTimeout(r, 1500 * go)); }
+              }
+            }
+          }
+          const out = await call(`/shares/${code}/done`, { method: "POST", body: {} });
+          update(x => { x.codes = out.shares; });
+          return code;
+        } catch (e) { call(`/shares/${code}/off`, { method: "POST", body: {} }).catch(() => {}); throw e; }
+      },
+      async endCode(code) { const out = await call(`/shares/${code}/off`, { method: "POST", body: {} }); update(x => { x.codes = out.shares; }); },
       deleted(id) { update(x => { if (!x.deleted.includes(id)) x.deleted.push(id); }); },
       savedAt(id) { const s = state(); return s && s.jobs[id] ? s.jobs[id].at : 0; },
       // is this exact version of the job online?

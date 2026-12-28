@@ -741,6 +741,7 @@ async function readVin(photo) {
   const o = await OCR.read(photo, VIN_CHARS, t => !!C.bestVin(t), true), vin = o.ok ? C.bestVin(o.text) : "";
   return { vin, sure: !!vin, ran: o.ok };
 }
+const spaced = code => `${code.slice(0, 4)}-${code.slice(4)}`; // a share code, easier to read and type
 const bigVin = vin => `<b style="display:block;font-size:21px;letter-spacing:1px;overflow-wrap:anywhere;margin:8px 0">${esc(vin)}</b>`;
 // Typing it is the last resort. Returns the VIN, or "" if they back out.
 async function typeVin(vin, text, skip) {
@@ -942,7 +943,7 @@ function checkLine(label, v) {
 // ---------------- screens ----------------
 let deferredInstall = null;
 const installed = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-const FOOT = `<p class="foot"><a href="lookup.html">Look up a VIN</a><a href="privacy.html">Privacy</a><a href="delete.html">Delete my account</a><a href="mailto:ownfixapp@gmail.com">Email us</a></p>`;
+const FOOT = `<p class="foot"><a href="lookup.html">Look up a report</a><a href="privacy.html">Privacy</a><a href="delete.html">Delete my account</a><a href="mailto:ownfixapp@gmail.com">Email us</a></p>`;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferredInstall = e; if (App.screen === "home") App.home(); });
 
 const App = {
@@ -987,7 +988,7 @@ const App = {
     scrollTo(0, 0);
   },
 
-  back() { return this.screen === "report" ? this.jobs() : this.screen === "pick" ? this.startNew() : this.home(); }, // from a report, back to My jobs
+  back() { return this.screen === "share" ? this.shareBack() : this.screen === "report" ? this.jobs() : this.screen === "pick" ? this.startNew() : this.home(); }, // from a report, back to My jobs
   async home() {
     this.go("home"); this.then = false;
     const v = vehicle();
@@ -1152,8 +1153,9 @@ const App = {
     if (!Sync.on()) return this.home();
     this.go("account");
     $("main").innerHTML = `<div class="card" id="online">${await this.accountCard(await DB.all("jobs"))}</div>
-      <div class="card"><h2>What gets saved</h2><p class="note" style="margin:0">Your vehicle, your jobs and your photos. Only you can see them, unless you turn on the VIN lookup. That never shows your photos. Videos stay on this phone. The app never asks where you are.</p></div>
+      <div class="card"><h2>What gets saved</h2><p class="note" style="margin:0">Your vehicle, your jobs and your photos. Only you can see them, unless you turn on the VIN lookup or give somebody a share code. The VIN lookup never shows your photos. Videos stay on this phone unless you put them on a share code. The app never asks where you are.</p></div>
       ${((Sync.state() || {}).shared || []).length ? `<div class="card"><h2>VIN lookup</h2><p class="note" style="margin:0">Anybody with one of these VINs can see its finished jobs.</p>${Sync.state().shared.map(vin => this.lookupSwitch(vin, true)).join("")}</div>` : ""}
+      ${Sync.codes().length ? `<div class="card"><h2>Share codes</h2><p class="note" style="margin:0">Anybody with one of these can see that report.</p>${Sync.codes().map(c => `<div class="codeline"><button class="link" onclick="App.showCode('${c.code}')">${spaced(c.code)}</button><small>${esc(c.thing)}<br>${c.jobs} job${c.jobs === 1 ? "" : "s"}, made ${fmtDate(c.madeAt)}${c.address ? ". Shows the address" : ""}</small><button class="btn ghost" onclick="App.endCode('${c.code}')">Turn it off</button></div>`).join("")}</div>` : ""}
       <button class="btn gold" onclick="Sync.now()">Save now</button>
       <button class="btn ghost" onclick="App.backup()">Save a copy to a file</button>
       <button class="btn ghost" onclick="App.signOut()">Sign out</button>
@@ -1718,7 +1720,8 @@ const App = {
     let h = `<div class="card"><h2>OwnFix Report</h2>
       <div style="font-size:18px;font-weight:bold">${esc(v.name)}</div>${v.vin ? `<div class="note">${v.gear ? "Serial number" : "VIN"} ${esc(v.vin)}</div>` : ""}
       <div class="note" style="margin-top:6px">${jobs.length} finished job${jobs.length === 1 ? "" : "s"}. Share it with a buyer when you sell.</div>
-      <button class="btn gold" onclick="App.shareRecord()">Share the report</button></div>`;
+      ${jobs.length ? `<button class="btn gold" onclick="App.report([${jobs.map(j => `'${j.id}'`).join()}], true)">Get a share code</button>` : ""}
+      <button class="btn ghost" onclick="App.shareRecord()">Send it as a file</button></div>`;
     for (const j of jobs) {
       const ph = await DB.photosFor(j.id);
       const s = status(j, ph);
@@ -1790,19 +1793,20 @@ ${body}</main></body></html>`;
   // ---- the report: see it, leave pictures out, then send, print or save (12/26, Tom) ----
   rep: null,
   async reportOf(j) { // everything that goes on it, for the screen and for the PDF
-    const every = (await DB.photosFor(j.id)).sort((a, b) => a.takenAt - b.takenAt), pics = every.filter(p => p.kind !== "video"), s = status(j, every), span = J.spanText(J.workSpan(every.concat(j.away || [])));
+    const every = (await DB.photosFor(j.id)).sort((a, b) => a.takenAt - b.takenAt), pics = every.filter(p => p.kind !== "video"), vids = every.filter(p => p.kind === "video" && (p.clean || !p.geo)), s = status(j, every), span = J.spanText(J.workSpan(every.concat(j.away || [])));
     const at = placeInfo(j, every), number = C.reportNo(j.id), mi = j.startMiles != null && j.endMiles != null;
     const glance = [["Record", s.name], ["Finished", fmtDate(j.closedAt)], span ? ["Time", span] : null, j.gear ? (j.noMeter ? null : ["Hours", hours(j.startMiles).replace(/ hours?/, "")]) : mi ? ["Miles", miles(j.endMiles).replace(/ miles?/, "")] : null, ["Pictures", `${pics.length} of ${pics.length}`]].filter(Boolean);
     const lines = [[j.any ? "For" : j.gear ? "Equipment" : "Vehicle", j.vehicle], j.vin && [j.gear ? "Serial number" : "VIN", j.vin], at && ["Address", at.place], !j.gear && mi && ["Miles", `${miles(j.startMiles)} to ${miles(j.endMiles)}`],
       (j.parts || []).length && ["Part numbers", j.parts.join(", ")], (j.tools || []).length && ["Tools used", j.tools.join(", ")]].filter(Boolean);
     const list = confirmed(j, s, every, span) + (j.safetySeenAt ? tick(true, `Safety suggestions seen ${fmt(j.safetySeenAt)}`) : ""); // the same list that's on the job
-    return { j, pics, videos: every.length - pics.length, badge: s.name, number, glance, lines, list };
+    return { j, pics, vids, at, videos: every.length - pics.length, badge: s.name, number, glance, lines, list };
   },
-  async report(ids) {
+  async report(ids, sharing) {
     const jobs = [];
     for (const id of ids) { const j = await DB.get("jobs", id); if (j && j.closedAt) jobs.push(await this.reportOf(j)); }
     if (!jobs.length) return;
-    this.go("report"); this.rep = { jobs, on: new Set(jobs.flatMap(x => x.pics.map(p => p.id))) };
+    this.go("report"); this.rep = { jobs, ids, sharing: !!sharing, address: false, on: new Set(jobs.flatMap(x => x.pics.concat(x.vids).map(p => p.id))) };
+    const canShare = Sync.on() || Sync.S.ready;
     $("main").innerHTML = `<p class="note tapnote">Tap a picture to leave it out.${jobs.some(x => x.pics.some(p => p.kind === "receipt")) ? " Leave out a receipt if it shows a card number." : ""}</p>
       ${jobs.map((x, n) => `<section class="paper"><div class="phead"><img src="logo-print.jpg?v=1" alt="OwnFix"><p><b>Report ${x.number}</b><br>${fmtDate(Date.now())}</p></div>
         <h2>${esc(x.j.title)}</h2><p class="for">${esc(x.j.vehicle)}</p>
@@ -1810,15 +1814,84 @@ ${body}</main></body></html>`;
         <h3>Details</h3><dl>${x.lines.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl>
         <h3>What was confirmed</h3><div class="ticks">${x.list}</div>
         ${x.j.notes ? `<h3>Notes</h3><p class="pl">${esc(x.j.notes)}</p>` : ""}
-        <h3>Photos</h3><div class="ppicks">${x.pics.map(p => `<button type="button" class="ppick" id="pick-${p.id}" role="checkbox" onclick="App.pickOne('${p.id}')"><img src="${this.url(p.blob)}" alt=""><i></i><span><b>${esc(nameOf(x.j, p.kind))}</b><br>${fmt(p.takenAt)}</span></button>`).join("")}</div></section>`).join("")}
-      <div class="stick"><button class="btn gold" id="makePack" onclick="App.makePack()">Print</button></div>`;
+        <h3>Photos</h3><div class="ppicks">${x.pics.map(p => `<button type="button" class="ppick" id="pick-${p.id}" role="checkbox" onclick="App.pickOne('${p.id}')"><img src="${this.url(p.blob)}" alt=""><i></i><span><b>${esc(nameOf(x.j, p.kind))}</b><br>${fmt(p.takenAt)}</span></button>`).join("")}</div>
+        ${x.vids.length && canShare ? `<h3>Videos</h3><p class="note">These go with a share code. They can't be printed.</p><div class="ppicks">${x.vids.map(p => `<button type="button" class="ppick" id="pick-${p.id}" role="checkbox" onclick="App.pickOne('${p.id}')"><div class="vpic">&#9654; ${mmss(p.secs || 0)}</div><i></i><span><b>Video</b><br>${fmt(p.takenAt)}</span></button>`).join("")}</div>` : ""}</section>`).join("")}
+      <div class="stick${canShare ? " two" : ""}">${sharing ? "" : `<button class="btn gold" id="makePack" onclick="App.makePack()">Print</button>`}${canShare ? `<button class="btn ${sharing ? "gold" : "navy"}" onclick="App.shareSetup()">Get a share code</button>` : ""}</div>`;
     this.showPicks(); scrollTo(0, 0);
   },
   pickOne(pid) { const on = this.rep.on; if (on.has(pid)) on.delete(pid); else on.add(pid); this.showPicks(); },
   showPicks() {
     const { jobs, on } = this.rep;
-    for (const p of jobs.flatMap(x => x.pics)) { const b = $("pick-" + p.id), yes = on.has(p.id); b.classList.toggle("on", yes); b.setAttribute("aria-checked", yes); b.querySelector("i").textContent = yes ? "\u2713" : ""; }
+    for (const p of jobs.flatMap(x => x.pics.concat(x.vids))) { const b = $("pick-" + p.id); if (!b) continue; const yes = on.has(p.id); b.classList.toggle("on", yes); b.setAttribute("aria-checked", yes); b.querySelector("i").textContent = yes ? "\u2713" : ""; }
     jobs.forEach((x, n) => { $("count" + n).textContent = `${x.pics.filter(p => on.has(p.id)).length} of ${x.pics.length}`; });
+  },
+  // ---- 12/28 (Tom): a share code for any report, a car, a house, a tractor. "They should be able to see the whole report, including
+  // photos", and the videos. The house address and GPS stay off unless he turns them on, and off takes them off the photos too. ----
+  shareBack() { return this.report(this.rep.ids, this.rep.sharing); },
+  shareSetup() {
+    const { jobs, on, address } = this.rep, pics = jobs.flatMap(x => x.pics).filter(p => on.has(p.id)), vids = jobs.flatMap(x => x.vids).filter(p => on.has(p.id)), homes = jobs.filter(x => x.at);
+    this.go("share");
+    const some = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+    $("main").innerHTML = `<div class="card"><h2>Get a share code</h2>
+      <p class="note">Give somebody the code and they see this report on their phone or computer. They don't need the app.</p>
+      <div style="font-size:18px;font-weight:bold">${esc(this.shareThing())}</div><div class="note">${some(jobs.length, "job")}, ${some(pics.length, "picture")}, ${some(vids.length, "video")}</div></div>
+      ${homes.length ? `<div class="card"><h2>Address and GPS</h2><button class="switch ${address ? "on" : ""}" role="switch" aria-checked="${address}" onclick="App.rep.address = !App.rep.address; App.shareSetup()"><b>Show the address</b><span>${address ? "On" : "Off"}</span><i></i></button>
+        <p class="note" style="margin-bottom:0">${address ? `They'll see <b>${esc([...new Set(homes.map(x => x.at.place))].join("; "))}</b>, and the address and GPS stamp stays on the photos.` : "We take the address and GPS stamp off the photos and leave out the house number picture."}</p></div>` : ""}
+      <div class="card"><h2>What they see</h2><p class="note" style="margin:0"><b>Everything on the report:</b> the jobs, dates, ${jobs.some(x => !x.j.gear) ? "VIN, miles, " : jobs.some(x => x.j.vin) ? "serial number, " : ""}notes, tools, parts, receipts, pictures and videos.<br><br><b>Never:</b> your name or email${homes.length && !address ? ", or the address" : ""}. Look over your notes, job names and receipts for anything private, like a card number.</p></div>
+      <button class="btn gold" onclick="App.makeCode()">Get the code</button>
+      <button class="btn ghost" onclick="App.back()">Leave out a picture</button>`;
+    scrollTo(0, 0);
+  },
+  shareThing() { const things = [...new Set(this.rep.jobs.map(x => x.j.vehicle))]; return things.length > 2 ? `${things.length} things` : things.join(" and "); },
+  async makeCode() {
+    if (!Sync.on()) {
+      const r = await pop({ title: "Sign in first", text: "A share code shows a report you've saved online, so it needs online records turned on.", buttons: [{ text: "Turn on online records", cls: "gold", value: true }, { text: "Not now", cls: "ghost", value: false }] });
+      if (r.value) { const rep = this.rep; if (await this.signIn()) { this.rep = rep; this.shareSetup(); } }
+      return;
+    }
+    const { jobs, on, address } = this.rep;
+    busy("Saving your jobs online\u2026");
+    let code;
+    try {
+      await Sync.now();
+      for (const x of jobs) if (!(await Sync.isSaved(await DB.get("jobs", x.j.id)))) throw Object.assign(new Error("Your jobs are still saving online. Give it a minute with a good signal and try again."), { plain: true });
+      const files = [];
+      for (const x of jobs) {
+        const hide = !!x.at && !address;
+        for (const p of x.pics.filter(p => on.has(p.id) && !(hide && p.kind === "vin"))) files.push({ id: p.id, type: "image/jpeg", blob: await this.buyerCopy(p, hide || !p.clean) });
+        for (const p of x.vids.filter(p => on.has(p.id))) files.push({ id: p.id, type: p.blob.type.split(";")[0] || "video/webm", blob: p.blob });
+      }
+      code = await Sync.shareCode({ jobs: jobs.map(x => x.j.id), thing: this.shareThing(), address, places: address ? Object.fromEntries(jobs.filter(x => x.at).map(x => [x.j.id, { place: x.at.place, word: x.at.word }])) : {}, files,
+        onStep: (n, all, video) => busy(`Sending ${video ? "video" : "picture"} ${n + 1} of ${all}. Keep OwnFix open.`) });
+    } catch (e) { unbusy(); await pop({ title: "That didn't work", text: esc(e.offline ? "You need a signal to make a code. Try again when you have one." : e.plain || e.status ? e.message : "Close OwnFix, open it again and try once more. Your jobs are still saved.") }); return; }
+    unbusy();
+    await this.showCode(code); this.home();
+  },
+  // the picture a buyer gets: big enough to zoom in on, with the stamp strip off when the address is private
+  async buyerCopy(p, cut) {
+    const img = await createImageBitmap(p.blob), tall = cut ? Math.min(img.height, p.area ? p.area.h : Math.floor(img.height / 1.12)) : img.height, k = Math.min(1, 1800 / Math.max(img.width, tall));
+    if (!cut && k === 1 && p.blob.type === "image/jpeg") return p.blob;
+    const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(tall * k);
+    c.getContext("2d").drawImage(img, 0, 0, img.width, tall, 0, 0, c.width, c.height);
+    return new Promise((res, no) => c.toBlob(b => b ? res(b) : no(new Error("picture")), "image/jpeg", 0.85));
+  },
+  async showCode(code) {
+    const row = Sync.codes().find(c => c.code === code) || { thing: "" }, link = `https://ownfixapp.com/lookup.html#${code}`;
+    const words = `Here's my OwnFix Report${row.thing ? ` for ${row.thing}` : ""}: ${link}\nOr go to ownfixapp.com/lookup.html and type in ${spaced(code)}`;
+    let line = "Anybody with this code can see the report. It works until you turn it off.";
+    while (true) {
+      const r = await pop({ title: "Your share code", text: `<b class="bigcode">${spaced(code)}</b>${line}`, buttons: [{ text: "Send it", cls: "gold", value: "send" }, { text: "Copy it", cls: "navy", value: "copy" }, { text: "Done", cls: "ghost", value: "" }] });
+      if (!r.value) return;
+      if (r.value === "send" && navigator.share) { try { await navigator.share({ title: "OwnFix Report", text: words }); continue; } catch (e) { if (e.name === "AbortError") continue; } }
+      try { await navigator.clipboard.writeText(words); line = "<b>Copied.</b> Paste it in a text or an email."; } catch (e) { line = `Copy this link: ${esc(link)}`; }
+    }
+  },
+  async endCode(code) {
+    const r = await pop({ title: "Turn off this code?", text: `<b class="bigcode">${spaced(code)}</b>Nobody will be able to see that report anymore. The copies are erased. Your own jobs stay right where they are.`, buttons: [{ text: "Turn it off", cls: "gold", value: true }, { text: "Leave it on", cls: "ghost", value: false }] });
+    if (!r.value) return;
+    busy("One second\u2026");
+    try { await Sync.endCode(code); } catch (e) { unbusy(); await pop({ title: "That didn't work", text: esc(e.offline ? "You need a signal to change this." : e.message) }); return; }
+    unbusy(); this.account();
   },
   // check boxes on My jobs
   checked: new Set(),
