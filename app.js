@@ -1908,13 +1908,13 @@ ${body}</main></body></html>`;
   },
   async showCode(code) {
     const row = Sync.codes().find(c => c.code === code) || { thing: "" }, link = `https://ownfixapp.com/lookup.html#${code}`;
-    const words = `Here's my OwnFix Report${row.thing ? ` for ${row.thing}` : ""}: ${link}\nOr go to ownfixapp.com/lookup.html and type in ${spaced(code)}`;
-    let line = "Anybody with this code can see the report. It works until you turn it off.";
+    const words = `Here's my OwnFix Report${row.thing ? ` for ${row.thing}` : ""}. Tap to see it:\n${link}`; // 12/29 (Tom): one tap opens it, no code to type
+    let line = "They tap the link and the report opens. It works until you turn it off.";
     while (true) {
-      const r = await pop({ title: "Your share code", text: `<b class="bigcode">${spaced(code)}</b>${line}`, buttons: [{ text: "Send it", cls: "gold", value: "send" }, { text: "Copy it", cls: "navy", value: "copy" }, { text: "Done", cls: "ghost", value: "" }] });
+      const r = await pop({ title: "Send your report", text: `${line}<br><br>For a paper ad or a window sign, use the code:<b class="bigcode">${spaced(code)}</b>They type it in at ownfixapp.com/lookup.html`, buttons: [{ text: "Send the report", cls: "gold", value: "send" }, { text: "Copy the link", cls: "navy", value: "copy" }, { text: "Done", cls: "ghost", value: "" }] });
       if (!r.value) return;
       if (r.value === "send" && navigator.share) { try { await navigator.share({ title: "OwnFix Report", text: words }); continue; } catch (e) { if (e.name === "AbortError") continue; } }
-      try { await navigator.clipboard.writeText(words); line = "<b>Copied.</b> Paste it in a text or an email."; } catch (e) { line = `Copy this link: ${esc(link)}`; }
+      try { await navigator.clipboard.writeText(link); line = "<b>Link copied.</b> Paste it in a text, an email or your ad."; } catch (e) { line = `Copy this link: ${esc(link)}`; }
     }
   },
   async endCode(code) {

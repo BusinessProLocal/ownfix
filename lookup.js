@@ -88,7 +88,7 @@
       const r = await fetch(API + "/shared", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }), signal: AbortSignal.timeout(70000) });
       const out = await r.json();
       if (!out.success) say(out.error);
-      else { say(""); $("out").innerHTML = shareReport(out.report, code); document.body.classList.add("has-report"); $("out").scrollIntoView({ behavior: "smooth" }); }
+      else { say(""); $("out").innerHTML = shareReport(out.report, code); document.body.classList.add("has-report"); if (!document.body.classList.contains("from-link")) $("out").scrollIntoView({ behavior: "smooth" }); }
     } catch (err) { say("Couldn't reach OwnFix. Check your signal and try again."); }
     $("go").disabled = false;
   }
@@ -99,6 +99,9 @@
   });
   $("big").addEventListener("click", () => $("big").close());
   // the link the owner sent: lookup.html#CODE (after the #, so no website ever gets the code in its records)
-  const fromLink = () => { const code = decodeURIComponent(location.hash.slice(1)).toUpperCase().replace(/[^A-Z0-9]/g, ""); if (code.length === 8) openCode(code); };
+  const fromLink = () => { const code = decodeURIComponent(location.hash.slice(1)).toUpperCase().replace(/[^A-Z0-9]/g, ""); if (code.length !== 8) return;
+    document.body.classList.add("from-link"); // 12/29 (Tom): they tapped a link, so just the report, no box to type in
+    openCode(code).then(() => { if (document.body.classList.contains("has-report")) document.title = "OwnFix Report"; else document.body.classList.remove("from-link"); });
+  };
   addEventListener("hashchange", fromLink); fromLink();
 })(typeof self !== "undefined" ? self : this);

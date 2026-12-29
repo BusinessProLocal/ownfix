@@ -24,7 +24,7 @@ test("the lookup is off until the owner says yes, and privacy says what shows", 
   assert.match(app, /Turn on the VIN lookup\?/);
   assert.match(app, /never see:<\/b> your name, email, address, notes, photos or receipts/);
   assert.match(privacy, /It's off until you turn it on, one vehicle at a time/);
-  for (const f of ["lookup.html", "lookup.js?v=3"]) assert.ok(read("sw.js").includes(`"${f}"`));
+  for (const f of ["lookup.html", "lookup.js?v=4"]) assert.ok(read("sw.js").includes(`"${f}"`));
 });
 
 // ---- share codes (Tom 12/28) ----
@@ -47,4 +47,13 @@ test("the owner's side: the address starts off, off means off the photos too, an
   assert.match(app, /App\.endCode\('\$\{c\.code\}'\)">Turn it off/);
   for (const [, src] of page.matchAll(/<script src="([^"]+)"/g)) assert.ok(read("sw.js").includes(`"${src}"`), src);
   assert.match(privacy, /Share codes:[\s\S]*address and GPS stay off a share code unless you turn them on/);
+});
+
+test("the owner sends a link that opens the report with one tap (Tom 12/29)", () => {
+  const app = read("app.js"), page = read("lookup.html"), js = read("lookup.js");
+  assert.match(app, /text: "Send the report"/); assert.match(app, /text: "Copy the link"/);
+  assert.match(app, /clipboard\.writeText\(link\)/);
+  assert.match(app, /https:\/\/ownfixapp\.com\/lookup\.html#\$\{code\}/);
+  assert.match(page, /og:title" content="See the OwnFix Report"/); assert.match(page, /\.from-link #form/);
+  assert.match(js, /classList\.remove\("from-link"\)/, "a code that's turned off brings the box back");
 });
