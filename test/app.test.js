@@ -287,3 +287,10 @@ test("a shared report shows the owner's time, not the buyer's (12/28)", () => {
     assert.match(L.shareReport({ thing: "House", madeAt: at, zone: "Not/AZone", jobs: [job] }, "ABCDEFGH"), /December 27, 2026/, "a bad one still opens");
   } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
 });
+
+test("after photos and ending miles say after the work is done (a tester caught it 12/29)", () => {
+  const app = read("app.js");
+  assert.match(app, /Take these once the work is done, before you tap Finish job\./);
+  assert.match(app, /Take this once the work is done, before you tap Finish job\./);
+  assert.doesNotMatch(app, /any time before you finish the job/);
+});
