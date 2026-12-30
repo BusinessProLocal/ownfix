@@ -138,8 +138,8 @@
       const say = x => x ? `${x.name}|${x.vin || ""}|${x.hash || ""}${kind(x).map(k => "|" + k).join("")}${(x.was || []).length ? `|was:${x.was.join(",")}` : ""}` : "";
       const mine = v ? say({ ...v, hash }) : "", theirs = say(online);
       if (mine === theirs) { if (known !== mine) update(x => { x[field] = mine; }); return; }
-      if (!v && online && known === theirs && n) { await call(path, { method: "POST", body: { name: "" } }); return update(x => { x[field] = ""; }); } // taken off on this phone
-      if (v && !online && known === mine && n) { // taken off on the other phone
+      if (!v && online && known === theirs) { await call(path, { method: "POST", body: { name: "" } }); return update(x => { x[field] = ""; }); } // taken off on this phone
+      if (v && !online && known === mine) { // taken off on the other phone
         quiet++; try { if (pic) await DB.del("photos", PIC); } finally { quiet--; }
         vehicle.set(null, n); S.brought++;
         return update(x => { x[field] = ""; });

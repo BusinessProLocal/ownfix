@@ -123,6 +123,14 @@ const NOTLISTED = "Not on the list";
 const CAR_MAKES = [["Cars and trucks", ["Acura", "Alfa Romeo", "AMC", "Audi", "Bentley", "BMW", "Buick", "Cadillac", "Chevrolet", "Chrysler", "Dodge", "Fiat", "Ford", "Freightliner", "Genesis", "Geo", "GMC", "Honda", "Hummer", "Hyundai", "Infiniti", "International", "Isuzu", "Jaguar", "Jeep", "Kia", "Land Rover", "Lexus", "Lincoln", "Lucid", "Maserati", "Mazda", "Mercedes-Benz", "Mercury", "Mini", "Mitsubishi", "Nissan", "Oldsmobile", "Plymouth", "Polestar", "Pontiac", "Porsche", "Ram", "Rivian", "Saab", "Saturn", "Scion", "Smart", "Subaru", "Suzuki", "Tesla", "Toyota", "Volkswagen", "Volvo"]],
   ["Motorcycles", ["Aprilia", "BMW", "Can-Am", "Ducati", "Harley-Davidson", "Honda", "Indian", "Kawasaki", "KTM", "Moto Guzzi", "Royal Enfield", "Suzuki", "Triumph", "Victory", "Yamaha"]],
   ["Motorhomes", ["Coachmen", "Entegra", "Fleetwood", "Forest River", "Holiday Rambler", "Jayco", "Monaco", "Newmar", "Thor", "Tiffin", "Winnebago"]]];
+// 12/29 (Tom): "You should have the trim in there too. It changes the car a lot." No free list goes by model, so these are the usual ones for each make.
+const TRIMS = { Acura: ["A-Spec", "Advance", "Base", "Sport Hybrid", "Technology", "Type S"], Audi: ["Premium", "Premium Plus", "Prestige"], BMW: ["Base", "M Sport", "xDrive"], Buick: ["Avenir", "Base", "Convenience", "Essence", "Preferred", "Premium", "Sport Touring"],
+  Cadillac: ["Base", "Luxury", "Platinum", "Premium Luxury", "Sport", "V-Series"], Chevrolet: ["Custom", "High Country", "LS", "LT", "LTZ", "Premier", "RS", "SS", "Trail Boss", "WT", "Z71", "ZR2"], Chrysler: ["300S", "Limited", "LX", "Pacifica Limited", "Touring", "Touring L"],
+  Dodge: ["Citadel", "Crew", "GT", "R/T", "Scat Pack", "SE", "SLT", "SRT", "SXT"], Ford: ["King Ranch", "Lariat", "Limited", "Platinum", "Raptor", "S", "SE", "SEL", "ST", "Titanium", "Tremor", "XL", "XLT"], GMC: ["AT4", "Base", "Denali", "Elevation", "Pro", "SLE", "SLT"],
+  Honda: ["DX", "EX", "EX-L", "Elite", "LX", "RTL", "Si", "Sport", "Touring", "TrailSport", "Type R"], Hyundai: ["Blue", "Calligraphy", "GLS", "Limited", "N Line", "SE", "SEL", "Ultimate", "XRT"], Jeep: ["Altitude", "Laredo", "Latitude", "Limited", "Overland", "Rubicon", "Sahara", "Sport", "Summit", "Trailhawk", "Willys"],
+  Kia: ["EX", "GT-Line", "LX", "LXS", "S", "SX", "X-Line", "X-Pro"], Lexus: ["Base", "F Sport", "Luxury", "Premium"], Lincoln: ["Black Label", "Reserve", "Select", "Standard"], Mazda: ["Carbon Edition", "Grand Touring", "Preferred", "Select", "Sport", "Touring", "Turbo"],
+  Mitsubishi: ["ES", "GT", "LE", "SE", "SEL"], Nissan: ["Platinum", "PRO-4X", "Rock Creek", "S", "SL", "SR", "SV"], Ram: ["Big Horn", "Laramie", "Limited", "Lone Star", "Longhorn", "Rebel", "SLT", "ST", "Tradesman", "TRX"], Subaru: ["Base", "Limited", "Onyx Edition", "Outdoor", "Premium", "Sport", "STI", "Touring", "Wilderness", "WRX"],
+  Tesla: ["Long Range", "Performance", "Plaid", "Standard Range"], Toyota: ["CE", "L", "LE", "Limited", "Nightshade", "Platinum", "SE", "SR", "SR5", "TRD Off-Road", "TRD Pro", "TRD Sport", "XLE", "XSE"], Volkswagen: ["GLI", "GTI", "R-Line", "S", "SE", "SEL", "SEL Premium", "TDI"], Volvo: ["Core", "Inscription", "Momentum", "Plus", "R-Design", "Ultimate"] };
 const GEAR_KINDS = ["Riding mower", "Zero-turn mower", "Push mower", "Garden tractor", "Farm tractor", "Snowblower", "Snowmobile", "ATV", "Side-by-side", "Golf cart", "Boat motor", "Generator", "Pressure washer", "Chainsaw", "String trimmer", "Leaf blower", "Tiller", "Wood splitter", "Wood chipper", "Excavator", "Loader", "Skid steer"];
 const GEAR_MAKES = ["Ariens", "Bobcat", "Briggs & Stratton", "Can-Am", "Case", "Caterpillar", "Champion", "Craftsman", "Cub Cadet", "DeWalt", "Echo", "EGO", "Exmark", "Generac", "Gravely", "Greenworks", "Honda", "Husqvarna", "John Deere", "Kawasaki", "Kubota", "Mahindra", "Massey Ferguson", "Mercury", "Milwaukee", "New Holland", "Polaris", "Poulan Pro", "Ryobi", "Scag", "Simplicity", "Ski-Doo", "Snapper", "Stihl", "Toro", "Troy-Bilt", "Yamaha", "Yard Machines"];
 const YEARS = () => Array.from({ length: new Date().getFullYear() + 2 - 1920 }, (_, i) => String(new Date().getFullYear() + 1 - i));
@@ -152,6 +160,18 @@ function splitName(name) {
   const make = CAR_MAKES.flatMap(g => g[1]).filter(x => (rest.toLowerCase() + " ").startsWith(x.toLowerCase() + " ")).sort((a, b) => b.length - a.length)[0] || "";
   return { year: m ? m[1] : "", make, model: rest.slice(make.length).trim() };
 }
+// "MDX Sport Hybrid" with MDX on the list = model MDX, trim Sport Hybrid
+function splitTrim(text, list) {
+  const low = text.toLowerCase() + " ", model = list.filter(m => low.startsWith(m.toLowerCase() + " ")).sort((a, b) => b.length - a.length)[0];
+  return model ? { model, trim: text.slice(model.length).trim() } : { model: text, trim: "" };
+}
+// 12/29 (Tom): "why doesn't it recognize that I pretty much have the same car?" Same year and make, and one name is the start of the
+// other: 2020 Acura MDX and 2020 Acura MDX Sport Hybrid. An XLT and a Lariat are two different trucks.
+function alike(a, b) {
+  if (!a || !b || a.gear || b.gear || (a.vin && b.vin && a.vin !== b.vin)) return false;
+  const [x, y] = [a, b].map(c => splitName(c.name)), words = c => c.model.toLowerCase().split(/[\s,]+/).filter(Boolean), [p, q] = [words(x), words(y)].sort((m, n) => m.length - n.length);
+  return !!(x.year && x.year === y.year && x.make && x.make === y.make && p.length && p.every((w, i) => w === q[i]));
+}
 // Marks the first box that's still empty and says which one.
 function boxesOk(ids) {
   const bad = ids.find(([id]) => !boxVal(id)), say = $("boxSay");
@@ -166,8 +186,9 @@ const onList = (box, id, label, hint) => { // "Not on the list" picked
 };
 async function askYearMakeModel(name, extra) {
   const was = splitName(name), f = (id, html) => `<div class="ymm" data-f="${id}">${html}</div>`;
+  const trimBox = (make, keep) => pickBox("ymTrim", "Trim (if you know it)", TRIMS[make] || null, keep, "Like Sport or Limited", "I don't know");
   let turn = 0;
-  const r = await pop({ title: "Your vehicle", body: f("ymYear", pickBox("ymYear", "Year", YEARS(), was.year, "1966")) + f("ymMake", pickBox("ymMake", "Make", CAR_MAKES, was.make, "Make")) + f("ymModel", pickBox("ymModel", "Model", was.model ? [was.model] : [], was.model, "", "Pick the year and make first")) + '<p id="boxSay" role="alert"></p>',
+  const r = await pop({ title: "Your vehicle", body: f("ymYear", pickBox("ymYear", "Year", YEARS(), was.year, "1966")) + f("ymMake", pickBox("ymMake", "Make", CAR_MAKES, was.make, "Make")) + f("ymModel", pickBox("ymModel", "Model", was.model ? [was.model] : [], was.model, "", "Pick the year and make first")) + f("ymTrim", trimBox(was.make, "")) + '<p id="boxSay" role="alert"></p>',
     ready: box => {
       const fill = async keep => {
         const year = boxVal("ymYear"), make = boxVal("ymMake"), spot = box.querySelector('[data-f="ymModel"]'), mine = ++turn;
@@ -175,20 +196,25 @@ async function askYearMakeModel(name, extra) {
         spot.innerHTML = pickBox("ymModel", "Model", [], keep, "", "One moment…"); $("ymModel").disabled = true;
         const list = await carModels(year, make);
         if (mine !== turn || !spot.isConnected) return;
+        if (keep && list.length) {
+          const got = splitTrim(keep, list);
+          if (got.trim && !boxVal("ymTrim")) { keep = got.model; box.querySelector('[data-f="ymTrim"]').innerHTML = trimBox(make, got.trim); }
+        }
         spot.innerHTML = list.length ? pickBox("ymModel", "Model", list, keep) : pickBox("ymModel", "Model", null, keep, "Type the model");
       };
       box.addEventListener("change", box.ymm = e => {
         const id = e.target.id;
         if ($("boxSay")) $("boxSay").textContent = "";
-        if (!$("ymYear") || !["ymYear", "ymMake", "ymModel"].includes(id)) return;
-        if (onList(box, id, { ymYear: "Year", ymMake: "Make", ymModel: "Model" }[id], { ymYear: "1915", ymMake: "Type the make", ymModel: "Type the model" }[id])) return;
-        if (id !== "ymModel") fill(id === "ymYear" ? boxVal("ymModel") : "");
+        if (!$("ymYear") || !["ymYear", "ymMake", "ymModel", "ymTrim"].includes(id)) return;
+        if (onList(box, id, { ymYear: "Year", ymMake: "Make", ymModel: "Model", ymTrim: "Trim (if you know it)" }[id], { ymYear: "1915", ymMake: "Type the make", ymModel: "Type the model", ymTrim: "Type the trim" }[id])) return;
+        if (id === "ymMake") box.querySelector('[data-f="ymTrim"]').innerHTML = trimBox(boxVal("ymMake"), "");
+        if (id === "ymYear" || id === "ymMake") fill(id === "ymYear" ? boxVal("ymModel") : "");
       });
       if (was.year && was.make) fill(was.model);
     },
     buttons: [{ text: "Next", cls: "gold", value: true, check: () => boxesOk([["ymYear", "Pick the year."], ["ymMake", "Pick the make."], ["ymModel", "Pick the model."]]) }, ...extra, { text: "Cancel", cls: "ghost", value: false }] });
   const box = $("popBox"); box.removeEventListener("change", box.ymm); turn = -1;
-  return { value: r.value, name: ["ymYear", "ymMake", "ymModel"].map(boxVal).join(" ").trim() };
+  return { value: r.value, name: ["ymYear", "ymMake", "ymModel", "ymTrim"].map(boxVal).join(" ").trim() };
 }
 async function askGear() {
   const f = (id, html) => `<div class="ymm" data-f="${id}">${html}</div>`, box = $("popBox"), names = { gKind: ["What is it?", "Type what it is"], gMake: ["Make", "Type the make"], gYear: ["Year (if you know it)", "1998"] };
@@ -1125,7 +1151,7 @@ const App = {
       h += `<div class="card car"><button class="carpic" onclick="App.carPhoto()" aria-label="${pic ? "Change the photo of your vehicle" : "Add a photo of your vehicle"}">${pic ? `<img src="${this.url(pic.blob)}" alt="">`
           : `<svg width="38" height="31" viewBox="0 0 34 28" fill="none" stroke="#fff" stroke-width="2.2" aria-hidden="true"><path d="M3 7h7l3-4h8l3 4h7v18H3z"/><circle cx="17" cy="15.5" r="5.5"/></svg>Add a photo${v.any ? (/\b(house|home)\b/i.test(v.name) ? " of your house" : "") : ` of your ${v.gear ? "machine" : "vehicle"}`}`}</button>
         <div class="carname">${esc(v.name)}</div>
-        <div class="carsub">${at != null ? (v.gear ? hours(at) : miles(at).replace(" mi", " miles")) + " &middot;" : ""}<button class="link" onclick="App.editVehicle()">Change</button></div></div>
+        <div class="carsub">${at != null ? (v.gear ? hours(at) : miles(at).replace(" mi", " miles")) + " &middot;" : ""}<button class="link" onclick="App.editVehicle()">Change</button> &middot; <button class="link" onclick="App.dropCar(carOn())">Delete</button></div></div>
         ${both ? "" : `<button class="link addcar" onclick="App.editVehicle(true)">+ Add something else you fix</button>`}
         ${going ? `<button class="btn gold go" onclick="App.job('${going.id}')">Keep going<small>${esc(going.title)}</small></button><button class="btn ghost" onclick="App.startNew()">Start a different job</button>` : `<button class="btn gold go" onclick="App.startNew()">Start a new job</button>`}
         ${every.length ? `<button class="btn navy" onclick="App.jobs()">See all my jobs${every.length > 1 ? ` (${every.length})` : ""}</button>` : ""}`;
@@ -1416,9 +1442,15 @@ const App = {
       if (what.value !== "car") return this.editGear(n, { ...v, any: what.value === "any" || what.value === "other", other: what.value === "other" }, other);
     } else if (v.gear) return this.editGear(n, v, other);
     // 12/29 (Tom): "It should just automatically go to a place where I can pick the year, make, model. Then on the next page, you can ask for a VIN."
-    const a = await askYearMakeModel(v.name || "", v.name && other ? [{ text: "Take this vehicle off", cls: "danger", value: "off" }] : []);
+    const a = await askYearMakeModel(v.name || "", v.name ? [{ text: "Delete this vehicle", cls: "danger", value: "off" }] : []);
     if (a.value === "off") return this.dropCar(n);
     if (!a.value || !a.name) return;
+    if (!v.name && alike({ name: a.name }, other)) {
+      const r = await pop({ title: "You already have that one", text: `<b style="font-size:21px">${esc(other.name)}</b><br>is already on this phone.`,
+        buttons: [{ text: "Use that one", cls: "gold", value: "same" }, { text: "It's a second one just like it", cls: "ghost", value: "new" }, { text: "Cancel", cls: "ghost", value: "" }] });
+      if (r.value === "same") return this.pickCar(1 - n);
+      if (!r.value) return;
+    }
     let vin = v.vin || "";
     const how = await pop({ title: v.vin ? "Your VIN" : "Add the VIN?", text: `${v.vin ? bigVin(v.vin) : ""}You only need it for jobs you want <b>verified</b>, like for a warranty or if you might sell it. It's on the driver's door sticker, or the frame by the handlebars on a motorcycle.<br><br>A scanned VIN goes to the U.S. government's free vehicle lookup.`,
       buttons: [...(v.vin ? [{ text: "Keep this VIN", cls: "gold", value: "skip" }] : []), { text: "Take a picture of the VIN", cls: v.vin ? "navy" : "gold", value: "scan" }, { text: "Type it in", cls: "navy", value: "type" }, ...(v.vin ? [] : [{ text: "Skip the VIN", cls: "ghost", value: "skip" }]), { text: "Cancel", cls: "ghost", value: false }] });
@@ -1502,7 +1534,7 @@ const App = {
   },
   async editGear(n, v, other) {
     const a = !v.name && !v.any ? await askGear() : await pop({ title: v.name ? "Change the name" : "What is it?", text: v.any ? "Anything you take care of." : "Make and kind, so a buyer knows what it is.", input: { placeholder: v.other ? "Living room air purifier" : v.any ? "My house" : "Craftsman riding mower", value: v.name || "" },
-      buttons: [{ text: "Next", cls: "gold", value: true }, ...(v.name && other ? [{ text: "Take this off", cls: "danger", value: "off" }] : []), { text: "Cancel", cls: "ghost", value: false }] });
+      buttons: [{ text: "Next", cls: "gold", value: true }, ...(v.name ? [{ text: "Delete this", cls: "danger", value: "off" }] : []), { text: "Cancel", cls: "ghost", value: false }] });
     if (a.value === "off") return this.dropCar(n);
     if (!a.value || !a.input) return;
     const h = v.any ? { value: "no" } : await pop({ title: "Does it have an hour meter?", text: "It shows how many hours the engine has run. Most riding mowers and tractors have one.",
@@ -1560,11 +1592,16 @@ const App = {
   },
   async stay(id) { const y = scrollY; await this.job(id); scrollTo(0, y); },
   // Sold it, or typed it in wrong. Its jobs always stay.
-  async dropCar(n) {
-    const c = cars()[n];
-    const r = await pop({ title: `Take off ${esc(c.name)}?`, text: "Its jobs and photos stay saved. If you're selling it, share its OwnFix Report first.",
-      buttons: [{ text: "Keep it", cls: "gold", value: false }, { text: "Take it off", cls: "danger", value: true }] });
-    if (!r.value) return;
+  async dropCar(n, back) {
+    const c = cars()[n], other = cars()[1 - n];
+    if (!c) return;
+    const had = (await DB.all("jobs")).filter(j => C.sameCar(j, c)).length, jobs = `${had} job${had === 1 ? "" : "s"}`;
+    // the same car put in twice: what was done under this name goes to the one that stays
+    const twin = had && !c.vin && alike(c, other);
+    const r = await pop({ title: `Delete ${c.name}?`, text: twin ? `Its ${jobs} will move to your <b>${esc(other.name)}</b>.` : had ? `Its ${jobs} and the photos stay saved under See all my jobs. If you're selling it, share its OwnFix Report first.` : "It has no jobs on it.",
+      buttons: [{ text: "Keep it", cls: "gold", value: false }, { text: "Delete it", cls: "danger", value: true }] });
+    if (!r.value) return back ? this.startNew() : undefined;
+    if (twin) setCar(1 - n, { ...other, was: [...new Set([...(other.was || []), c.name, ...(c.was || [])])].slice(-10) });
     await DB.del("photos", CAR_PHOTOS[n]);
     if (!n) { // the second one moves up
       const pic = await DB.get("photos", CAR_PHOTOS[1]);
@@ -1572,6 +1609,7 @@ const App = {
       setCar(0, cars()[1]);
     }
     setCar(1, null); Sync.touched();
+    if (back) { localStorage.setItem("tw_car", "0"); return this.startNew(); }
     this.pickCar(0);
   },
 
@@ -1583,9 +1621,9 @@ const App = {
     const all = cars(), full = !!(all[0] && all[1]), rows = [];
     for (const [n, c] of all.entries()) if (c) {
       const pic = await DB.get("photos", CAR_PHOTOS[n]);
-      rows.push(`<button class="jobrow" onclick="App.workOn(${n})"><div class="thumb">${pic ? `<img src="${this.url(pic.blob)}" alt="">` : "No photo"}</div><div><b>${esc(c.name)}</b><small>${c.other ? "Anything else" : c.any ? (/\b(house|home)\b/i.test(c.name) ? "House" : "House or anything else") : c.gear ? "Mower or equipment" : "Vehicle"}</small></div></button>`);
+      rows.push(`<div class="jobline"><button class="jobrow" onclick="App.workOn(${n})"><div class="thumb">${pic ? `<img src="${this.url(pic.blob)}" alt="">` : "No photo"}</div><div><b>${esc(c.name)}</b><small>${c.other ? "Anything else" : c.any ? (/\b(house|home)\b/i.test(c.name) ? "House" : "House or anything else") : c.gear ? "Mower or equipment" : "Vehicle"}</small></div></button><button class="link rowdel" onclick="App.dropCar(${n},true)" aria-label="Delete ${esc(c.name)}">Delete</button></div>`);
     }
-    $("main").innerHTML = `<h1 class="head">What are you working on?</h1>${rows.join("")}<h2 class="head">Add something new</h2>${full ? `<p class="note">You have 2 on this phone, and that's the most it holds right now. Take one off from the front screen to add another. Its jobs stay saved.</p>`
+    $("main").innerHTML = `<h1 class="head">What are you working on?</h1>${rows.join("")}<h2 class="head">Add something new</h2>${full ? `<p class="note">You have 2 on this phone, and that's the most it holds right now. Delete one to add another. Its jobs stay saved.</p>`
       : [["car", "Car, truck, motorcycle or motorhome"], ["gear", "Mower, tractor or equipment"], ["any", "My house"], ["other", "Anything else"]].map(([k, t]) => `<button class="btn ghost" onclick="App.addThing('${k}')">+ ${t}</button>`).join("")}`;
     scrollTo(0, 0);
   },

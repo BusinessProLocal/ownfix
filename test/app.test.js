@@ -326,3 +326,17 @@ test("adding a car or truck goes straight to year, make and model, and the VIN i
   assert.match(edit, /"Skip the VIN"/); assert.doesNotMatch(edit, /"Year, make and model"/);
   assert.match(read("index.html"), /\.ymm select \{[^}]*font-size:16px/, "smaller than 16 zooms the page on an iPhone");
 });
+test("the trim goes with the year, make and model, and it's never required (Tom 12/29)", () => {
+  const app = read("app.js");
+  assert.match(app, /\["ymYear", "ymMake", "ymModel", "ymTrim"\]\.map\(boxVal\)/);
+  assert.doesNotMatch(app, /\["ymTrim", "Pick/);
+});
+test("the same car isn't added twice, and any car can be deleted (Tom 12/29)", () => {
+  const app = read("app.js"), from = app.indexOf("const CAR_MAKES"), code = app.slice(from, app.indexOf("const GEAR_KINDS")) + app.slice(app.indexOf("function splitName("), app.indexOf("// Marks the first box"));
+  const { alike, splitTrim } = new Function(code + "; return { alike, splitTrim };")(), car = (name, vin = "") => ({ name, vin });
+  assert.ok(alike(car("2020 Acura MDX"), car("2020 Acura MDX Sport Hybrid", "V1"))); assert.ok(alike(car("2020 acura mdx"), car("2020 Acura MDX")));
+  for (const [a, b] of [["2020 Acura MDX", "2019 Acura MDX"], ["2020 Acura MDX", "2020 Acura RDX"], ["2020 Ford F-150 XLT", "2020 Ford F-150 Lariat"], ["2020 Acura MDX", "Tom's truck"]]) assert.ok(!alike(car(a), car(b)), a + " / " + b);
+  assert.ok(!alike(car("2020 Acura MDX", "V1"), car("2020 Acura MDX", "V2")), "two VINs = two cars");
+  assert.deepEqual(splitTrim("MDX Sport Hybrid", ["MDX", "RDX"]), { model: "MDX", trim: "Sport Hybrid" });
+  assert.match(app, /App\.dropCar\(carOn\(\)\)">Delete</); assert.doesNotMatch(app, /v\.name && other \? \[\{ text/);
+});
