@@ -245,7 +245,7 @@ test("the first open says Google Play or the website, and a reload or a retry ca
 
 test("he picks which jobs go on the report, and only those go (Tom 12/28)", () => {
   const app = read("app.js"), rec = app.slice(app.indexOf("async record(keep)"), app.indexOf("async shareRecord()"));
-  assert.match(rec, /Put it on the report/); assert.match(rec, /App\.report\(App\.pickedIds\(\), true\)/);
+  assert.match(rec, /Add to report/); assert.match(rec, /App\.report\(App\.pickedIds\(\), true\)/);
   assert.match(rec, /jobs\.length === 1 \|\| \(keep && this\.picked\.has\(id\)\)/, "nothing is checked for him unless there's only one job");
   assert.match(app, /jobs = every\.filter\(j => want\.includes\(j\.id\)\)/, "the file has the same picks");
 });
@@ -339,4 +339,13 @@ test("the same car isn't added twice, and any car can be deleted (Tom 12/29)", (
   assert.ok(!alike(car("2020 Acura MDX", "V1"), car("2020 Acura MDX", "V2")), "two VINs = two cars");
   assert.deepEqual(splitTrim("MDX Sport Hybrid", ["MDX", "RDX"]), { model: "MDX", trim: "Sport Hybrid" });
   assert.match(app, /App\.dropCar\(carOn\(\)\)">Delete</); assert.doesNotMatch(app, /v\.name && other \? \[\{ text/);
+});
+test("picking jobs says Add to report, then On the report (12/30, a tester: \"Check it\" was confusing)", () => {
+  const app = read("app.js");
+  for (const old of [/>Check it</, /Check the jobs you want/, /Put it on the report/]) assert.ok(!old.test(app), `the old words are gone: ${old}`);
+  assert.equal(app.match(/class="pickword">Add to report</g).length, 2, "the same words on My jobs and on the report page");
+  const body = app.match(/pickWord\(box\) \{(.*)\},/)[1], word = { textContent: "" };
+  const say = on => { new Function("box", body)({ checked: on, parentElement: { querySelector: () => word } }); return word.textContent; };
+  assert.equal(say(true), "On the report");
+  assert.equal(say(false), "Add to report");
 });

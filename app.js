@@ -1112,7 +1112,7 @@ const App = {
   },
   // on My jobs: the job, and under it a check box and its own Print button
   async jobLine(j, named) {
-    return `<div class="jobline">${await this.jobRow(j, named)}${j.closedAt ? `<div class="jobdo"><label><input type="checkbox" class="jobcheck" value="${j.id}" onchange="App.checkJob(this.value, this)"><i></i>Check it</label><button class="btn navy" onclick="App.report(['${j.id}'])">Print or share</button></div>` : ""}</div>`;
+    return `<div class="jobline">${await this.jobRow(j, named)}${j.closedAt ? `<div class="jobdo"><label><input type="checkbox" class="jobcheck" value="${j.id}" onchange="App.checkJob(this.value, this)"><i></i><span class="pickword">Add to report</span></label><button class="btn navy" onclick="App.report(['${j.id}'])">Print or share</button></div>` : ""}</div>`;
   },
   async jobs() {
     this.go("jobs"); this.checked = new Set();
@@ -1956,9 +1956,9 @@ const App = {
     this.picked = new Set(jobs.map(j => j.id).filter(id => jobs.length === 1 || (keep && this.picked.has(id))));
     let h = `<div class="card"><h2>OwnFix Report</h2>
       <div style="font-size:18px;font-weight:bold">${esc(v.name)}</div>${v.vin ? `<div class="note">${v.gear ? "Serial number" : "VIN"} ${esc(v.vin)}</div>` : ""}
-      <div class="note" style="margin-top:6px">${jobs.length > 1 ? "Check the jobs you want on the report. They only see the ones you check." : "Send it to a buyer or your warranty company."}</div>
+      <div class="note" style="margin-top:6px">${jobs.length > 1 ? "Add the jobs you want on the report. They only see the ones you add." : "Send it to a buyer or your warranty company."}</div>
       ${jobs.length > 1 ? `<div class="jobdo" style="padding:10px 0 0"><label><input type="checkbox" id="pickAll" onchange="App.pickJobs(this.checked)"><i></i>All ${jobs.length} jobs</label></div>` : ""}</div>`;
-    for (const j of jobs) h += `<div class="jobline">${await this.jobRow(j)}<div class="jobdo"><label><input type="checkbox" class="pickjob" value="${j.id}" onchange="App.pickJob(this.value, this.checked)"><i></i>Put it on the report</label></div></div>`;
+    for (const j of jobs) h += `<div class="jobline">${await this.jobRow(j)}<div class="jobdo"><label><input type="checkbox" class="pickjob" value="${j.id}" onchange="App.pickJob(this.value, this.checked)"><i></i><span class="pickword">Add to report</span></label></div></div>`;
     $("main").innerHTML = h + `<div class="stick two" id="pickBar" style="display:none"><button class="btn navy" onclick="App.shareRecord()">Send as a file</button><button class="btn gold" id="pickGo" onclick="App.report(App.pickedIds(), true)"></button></div>`;
     this.showPicked(); scrollTo(0, 0);
   },
@@ -1967,7 +1967,7 @@ const App = {
   pickJobs(on) { for (const b of document.querySelectorAll(".pickjob")) if (on) this.picked.add(b.value); else this.picked.delete(b.value); this.showPicked(); },
   showPicked() {
     const boxes = [...document.querySelectorAll(".pickjob")], n = this.pickedIds().length;
-    for (const b of boxes) b.checked = this.picked.has(b.value);
+    for (const b of boxes) { b.checked = this.picked.has(b.value); this.pickWord(b); }
     if ($("pickAll")) $("pickAll").checked = n === boxes.length;
     $("pickBar").style.display = n ? "" : "none";
     $("pickGo").textContent = n === 1 && boxes.length === 1 ? "Get a share code" : `Share ${n} job${n === 1 ? "" : "s"}`;
@@ -2135,7 +2135,9 @@ ${body}</main></body></html>`;
   },
   // check boxes on My jobs
   checked: new Set(),
-  checkJob(id, box) { if (box.checked) this.checked.add(id); else this.checked.delete(id); this.showBar(); },
+  // 12/30: a tester found "Check it" confusing and asked for Select / Unselect. Tom went with words that say what it's for, the same on both pages.
+  pickWord(box) { box.parentElement.querySelector(".pickword").textContent = box.checked ? "On the report" : "Add to report"; },
+  checkJob(id, box) { if (box.checked) this.checked.add(id); else this.checked.delete(id); this.pickWord(box); this.showBar(); },
   showBar() { const n = this.checked.size, bar = $("jobBar"); bar.style.display = n ? "block" : "none"; bar.firstElementChild.textContent = `Print or share ${n} job${n === 1 ? "" : "s"}`; },
   printChecked() { const order = [...document.querySelectorAll(".jobcheck")].map(b => b.value); return this.report(order.filter(id => this.checked.has(id))); },
   // a picture ready for the PDF. Ones from before 12/24 have the location printed on them, so that strip comes off.
