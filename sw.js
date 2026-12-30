@@ -1,6 +1,6 @@
 // OwnFix service worker — lets the app open with no signal (garage, driveway).
-const CACHE = "ownfix-v42";
-const FILES = ["./", "index.html", "privacy.html", "delete.html", "lookup.html", "lookup.js?v=5", "page.css?v=1", "checks.js?v=17", "joblist.js?v=9", "backup.js?v=8", "sync.js?v=20", "package.js?v=3", "app.js?v=50", "logo.png?v=3", "logo-word.png?v=3", "logo-print.jpg?v=1", "oswald-700.woff2", "oswald-500.woff2", "manifest.json?v=7", "icon-192.png?v=5", "icon-512.png?v=5", "icon-mask-192.png?v=5", "icon-mask-512.png?v=5"];
+const CACHE = "ownfix-v43";
+const FILES = ["./", "index.html", "privacy.html", "delete.html", "lookup.html", "lookup.js?v=5", "page.css?v=1", "checks.js?v=17", "joblist.js?v=9", "backup.js?v=8", "sync.js?v=20", "package.js?v=3", "app.js?v=51", "logo.png?v=3", "logo-word.png?v=3", "logo-print.jpg?v=1", "oswald-700.woff2", "oswald-500.woff2", "manifest.json?v=7", "icon-192.png?v=5", "icon-512.png?v=5", "icon-mask-192.png?v=5", "icon-mask-512.png?v=5"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" }))))); self.skipWaiting(); });
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))));
