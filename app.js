@@ -102,6 +102,9 @@ function pop({ title, text, input, buttons }) {
       (text ? `<p>${text}</p>` : "") +
       (input ? `<input id="popIn" type="${input.type || "text"}" inputmode="${input.mode || "text"}" placeholder="${esc(input.placeholder || "")}" value="${esc(input.value || "")}" style="margin-top:10px">` : "") +
       (buttons || [{ text: "OK", cls: "gold", value: true }]).map((b, i) => `<button class="btn ${b.cls || "gold"}" data-i="${i}">${esc(b.text)}</button>`).join("");
+    // the phone's back button is the same as Cancel. No Cancel on it = it stays up, unless OK is the only answer.
+    const list = [...box.querySelectorAll("button")], no = (buttons || []).findIndex(b => !b.value);
+    pop.no = () => { const b = list[no] || (list.length === 1 && !input ? list[0] : null); if (b) b.click(); };
     $("pop").style.display = "flex";
     const inp = $("popIn");
     if (inp) setTimeout(() => inp.focus(), 50);
@@ -114,6 +117,7 @@ function pop({ title, text, input, buttons }) {
 }
 
 function busy(text) {
+  pop.no = null;
   $("popBox").innerHTML = `<h3>One moment</h3><p>${esc(text)}</p>`;
   $("pop").style.display = "flex";
 }
@@ -947,6 +951,34 @@ const installed = () => matchMedia("(display-mode: standalone)").matches || navi
 const FOOT = `<p class="foot"><a href="lookup.html">Look up a report</a><a href="privacy.html">Privacy</a><a href="delete.html">Delete my account</a><a href="mailto:ownfixapp@gmail.com">Email us</a></p>`;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferredInstall = e; if (App.screen === "home") App.home(); });
 
+// 12/29 (a tester): "when I press the phone back button after viewing a pic, it closes the whole app." Now it closes what's on
+// top (a pop-up, a picture, the camera), then goes back a screen. Only the front screen leaves the app.
+const PhoneBack = {
+  on: null, layers: ["pop", "view", "shot", "cam"], // top one first
+  phone: /android/i.test(navigator.userAgent),
+  top() { return this.layers.find(id => $(id).style.display === "flex") || (this.phone && App.screen !== "home" ? "screen" : ""); },
+  press() {
+    const top = this.top();
+    if (top === "pop") { if (pop.no) pop.no(); }
+    else if (top === "view") { const v = $("view").querySelector("video"); if (v) v.pause(); $("view").style.display = "none"; }
+    else if (top === "shot") $("shotAgain").click();
+    else if (top === "cam") $("camCancel").click();
+    else if (top === "screen") App.back();
+  },
+  watch() {
+    const need = !!this.top();
+    if (window.CloseWatcher) {
+      if (need && !this.on) { const w = this.on = new CloseWatcher(); w.onclose = () => { if (this.on !== w) return; this.on = null; this.press(); this.watch(); }; }
+      else if (!need && this.on) { const w = this.on; this.on = null; w.destroy(); }
+    } else if (this.phone && need && !(history.state && history.state.ownfix)) history.pushState({ ownfix: 1 }, ""); // older browsers
+  },
+  start() {
+    const look = new MutationObserver(() => this.watch());
+    for (const id of this.layers) look.observe($(id), { attributes: true, attributeFilter: ["style"] });
+    addEventListener("popstate", () => { if (!window.CloseWatcher && this.top()) { this.press(); this.watch(); } });
+  },
+};
+
 const App = {
   screen: "home", urls: [],
   clearUrls() { this.urls.forEach(u => URL.revokeObjectURL(u)); this.urls = []; },
@@ -955,6 +987,7 @@ const App = {
     this.screen = screen; this.clearUrls();
     document.body.classList.toggle("inner", screen !== "home");
     $("back").style.display = screen === "home" ? "none" : "block";
+    PhoneBack.watch();
   },
   url(blob) { const u = URL.createObjectURL(blob); this.urls.push(u); return u; },
 
@@ -984,7 +1017,7 @@ const App = {
       for (const j of list) h += await this.jobLine(j);
     }
     const old = all.filter(j => !mine.some(c => C.sameCar(j, c)));
-    if (old.length) { h += `<h2 class="head">Things you took off</h2>`; h += printAll(old); for (const j of old) h += await this.jobLine(j, true); }
+    if (old.length) { h += `<h2 class="head">Other things you worked on</h2>`; h += printAll(old); for (const j of old) h += await this.jobLine(j, true); }
     $("main").innerHTML = h + `<div class="stick" id="jobBar" style="display:none"><button class="btn gold" onclick="App.printChecked()"></button></div>`;
     scrollTo(0, 0);
   },
@@ -1010,7 +1043,7 @@ const App = {
         <div class="carsub">${at != null ? (v.gear ? hours(at) : miles(at).replace(" mi", " miles")) + " &middot;" : ""}<button class="link" onclick="App.editVehicle()">Change</button></div></div>
         ${both ? "" : `<button class="link addcar" onclick="App.editVehicle(true)">+ Add something else you fix</button>`}
         ${going ? `<button class="btn gold go" onclick="App.job('${going.id}')">Keep going<small>${esc(going.title)}</small></button><button class="btn ghost" onclick="App.startNew()">Start a different job</button>` : `<button class="btn gold go" onclick="App.startNew()">Start a new job</button>`}
-        ${every.length ? `<button class="btn navy" onclick="App.jobs()">See all my jobs</button>` : ""}`;
+        ${every.length ? `<button class="btn navy" onclick="App.jobs()">See all my jobs${every.length > 1 ? ` (${every.length})` : ""}</button>` : ""}`;
     } else h += `<div class="card"><h2>What do you fix?</h2><p class="note">Your car, truck, motorcycle, mower, tractor, equipment, even your house. Add it first.</p><button class="btn gold" onclick="App.editVehicle()">Add it</button></div>`;
     if (jobs.length) {
       const rows = [];
@@ -1027,6 +1060,8 @@ const App = {
         const a = Math.PI * (1 - J.gaugeFill(n)), x = (40 + 32 * Math.cos(a)).toFixed(1), y = (40 - 32 * Math.sin(a)).toFixed(1);
         return `<div class="gauge"><svg viewBox="0 0 80 46" fill="none" stroke-width="7" stroke-linecap="round" aria-hidden="true"><path stroke="#d9e0ee" d="M8 40a32 32 0 0 1 64 0"/>${n ? `<path stroke="#c8102e" d="M8 40A32 32 0 0 1 ${x} ${y}"/>` : ""}</svg><b>${n.toLocaleString()}</b><span>${label}</span></div>`;
       };
+      // 12/29 (a tester): "I did 3 jobs but it only lists 1"
+      if (v && every.length > jobs.length) h += `<p class="note onlythis">Just for <b>${esc(v.name)}</b>. Your other jobs are under See all my jobs.</p>`;
       h += `<div class="gauges">${gauge(done, done === 1 ? "Job done" : "Jobs done")}${gauge(shots, shots === 1 ? "Photo" : "Photos")}${gauge(gold, gold === 1 ? "Gold record" : "Gold records")}</div>`;
       const show = rows.slice(0, 5);
       h += `<h2 class="head">Recent jobs</h2>` + show.map(({ j, s, span, thumb }) => `<button class="jobrow" onclick="App.job('${j.id}')">
@@ -1250,7 +1285,7 @@ const App = {
       }
       if (!cars().some(Boolean)) for (const [n, c] of [data.vehicle, data.vehicle2].entries()) {
         if (!c || !c.name) continue;
-        setCar(n, { name: String(c.name), vin: String(c.vin || ""), ...Object.fromEntries(["gear", "any", "noVin", "noMeter"].filter(k => c[k]).map(k => [k, true])), ...(c.any && c.place ? { place: String(c.place).slice(0, 80) } : {}), ...(c.any && c.spot ? { spot: true } : {}) });
+        setCar(n, { name: String(c.name), vin: String(c.vin || ""), ...Object.fromEntries(["gear", "any", "noVin", "noMeter"].filter(k => c[k]).map(k => [k, true])), ...(c.any && c.place ? { place: String(c.place).slice(0, 80) } : {}), ...(c.any && c.spot ? { spot: true } : {}), ...(Array.isArray(c.was) && c.was.length ? { was: c.was.slice(-10).map(x => String(x).slice(0, 120)) } : {}) });
         const pic = data.items.find(item => item.id === CAR_PHOTOS[n]);
         if (pic) { const p = data.photo(pic); await DB.put("photos", { ...p, blob: new Blob([await p.blob.arrayBuffer()], { type: p.blob.type }) }); }
       }
@@ -1334,13 +1369,26 @@ const App = {
   // 12/28 (Tom): "It could have 3 or 4 lawnmowers. How do you know which is which?" Jobs without a VIN or serial number go by the
   // name, so every thing gets its own. Same name as something else = ask, never mix them.
   async ownName(v, other, next) {
-    const low = x => String(x || "").toLowerCase().trim();
+    const low = x => String(x || "").toLowerCase().trim(), names = c => c ? [c.name, ...(c.was || [])].map(low) : [];
+    let fresh = false;
+    if (v.was) next = { ...next, was: v.was };
+    // 12/29 (a tester): he changed the name to start on the next one, and the first one's job was left with nothing to belong to
+    if (v.name && !v.vin && !next.vin && low(v.name) !== low(next.name)) {
+      const had = (await DB.all("jobs")).filter(j => C.sameCar(j, v)).length;
+      if (had) {
+        const r = await pop({ title: "Same one, or a different one?", text: `<b>${esc(v.name)}</b> has ${had} job${had === 1 ? "" : "s"} on it.${other ? "<br><br>If it's a different one, this takes its place on the front screen. The jobs stay saved under See all my jobs." : ""}`,
+          buttons: [{ text: "Same one, just a new name", cls: "gold", value: "same" }, { text: "It's a different one", cls: "ghost", value: "new" }, { text: "Cancel", cls: "ghost", value: "" }] });
+        if (!r.value) return null;
+        if (r.value === "same") next = { ...next, was: [...new Set([...(v.was || []), v.name])].filter(x => low(x) !== low(next.name)).slice(-10) };
+        else { fresh = true; const { was, place, spot, at, found, ...clean } = next; next = { ...clean, fresh }; }
+      }
+    }
     while (true) {
       if (other && other.vin && next.vin && C.keyOf(other) === C.keyOf(next)) { await pop({ title: "You already have that one", text: `${esc(other.name)} is already on this phone.` }); return null; }
-      const taken = other && low(other.name) === low(next.name);
+      const taken = names(other).includes(low(next.name)) || (fresh && names(v).includes(low(next.name)));
       if (!taken) {
         if (v.name && low(v.name) === low(next.name)) return next; // its own name
-        const old = (await DB.all("jobs")).filter(j => C.sameCar(j, next) && !(j.vin && j.vin === next.vin)).length;
+        const old = (await DB.all("jobs")).filter(j => C.sameCar(j, { name: next.name, vin: next.vin }) && !(j.vin && j.vin === next.vin) && (fresh || !C.sameCar(j, v))).length;
         if (!old) return next;
         const r = await pop({ title: "Is this the same one?", text: `You already have ${old} job${old === 1 ? "" : "s"} saved under <b>${esc(next.name)}</b>.`,
           buttons: [{ text: "Yes, same one", cls: "gold", value: "same" }, { text: "No, it's a different one", cls: "ghost", value: "new" }, { text: "Cancel", cls: "ghost", value: "" }] });
@@ -1356,8 +1404,12 @@ const App = {
   async saveCar(n, v, other, next) {
     next = await this.ownName(v, other, next);
     if (!next) return;
+    return this.putCar(n, v, other, next);
+  },
+  async putCar(n, v, other, { fresh, ...next }) {
+    if (fresh && !other) n = 1 - n; // there's room for both
     // a different vehicle doesn't keep the old one's picture (fixing the name or adding the VIN does)
-    if (v.name && v.name !== next.name && (v.vin || "") !== next.vin) await DB.del("photos", CAR_PHOTOS[n]);
+    else if (fresh || (v.name && v.name !== next.name && (v.vin || "") !== next.vin)) await DB.del("photos", CAR_PHOTOS[n]);
     setCar(n, next); Sync.touched();
     this.pickCar(n);
   },
@@ -1372,8 +1424,7 @@ const App = {
     let next = { name: a.input, vin: v.vin || "", gear: true, ...spot, ...(v.any ? { any: true } : {}), ...(v.noVin || v.any ? { noVin: true } : {}), ...(h.value === "no" ? { noMeter: true } : {}) };
     next = await this.ownName(v, other, next);
     if (!next) return;
-    setCar(n, next); Sync.touched();
-    this.pickCar(n);
+    return this.putCar(n, v, other, next);
   },
   // 12/26 (Tom): address and GPS live right on the job, on or off any time. What's picked carries over to the next job on the same house.
   whereCard(j) {
@@ -2121,6 +2172,7 @@ ${body}</main></body></html>`;
   }
   try { await DB.open(); } catch (e) { $("main").innerHTML = `<p>Storage is blocked on this browser. Turn off private/incognito mode.</p>`; return; }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  PhoneBack.start();
   App.home();
   Sync.check();
   addEventListener("online", () => { Sync.check(); Sync.soon(500); });

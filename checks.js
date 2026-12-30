@@ -60,7 +60,7 @@
   function keyOf(v) { return v ? (v.vin ? "vin:" + String(v.vin).toUpperCase() : "name:" + String(v.vehicle || v.name || "").toLowerCase().trim()) : ""; }
 
   // Adding the VIN later can't lose the jobs from before it: those still go by the name.
-  function sameCar(job, v) { return !!job && !!v && (job.vin && v.vin ? keyOf(job) === keyOf(v) : keyOf({ name: job.vehicle || job.name }) === keyOf({ name: v.vehicle || v.name })); }
+  function sameCar(job, v) { return !!job && !!v && (job.vin && v.vin ? keyOf(job) === keyOf(v) : [v.vehicle || v.name, ...(v.was || [])].some(name => keyOf({ name: job.vehicle || job.name }) === keyOf({ name }))); } // was: names it had before
 
   // ---------- VIN ----------
   const VIN_VALUES = { A:1,B:2,C:3,D:4,E:5,F:6,G:7,H:8,J:1,K:2,L:3,M:4,N:5,P:7,R:9,S:2,T:3,U:4,V:5,W:6,X:7,Y:8,Z:9 };

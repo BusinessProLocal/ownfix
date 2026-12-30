@@ -144,7 +144,7 @@ test("the front picture comes from the camera, the front page is only the picked
   const app = read("app.js"), at = app.indexOf("async carPhoto()"), photo = app.slice(at, app.indexOf("async install()", at));
   assert.ok(at > 0); assert.match(photo, /Cam\.grab\(/); assert.doesNotMatch(photo, /type = "file"/);
   assert.match(app, /every\.filter\(j => C\.sameCar\(j, v\)\)/);
-  assert.match(app, /See all my jobs/); assert.match(app, /Things you took off/, "jobs on something taken off can still be found");
+  assert.match(app, /See all my jobs/); assert.match(app, /Other things you worked on/, "jobs on something taken off can still be found");
   assert.match(app, /const v = vehicle\(\);\s*this\.atWork\(v, picked\);/);
 });
 test("on a job, the photos to take come before the extra buttons and the videos (Tom 12/26)", () => {
@@ -155,7 +155,7 @@ test("on a job, the photos to take come before the extra buttons and the videos 
 });
 test("every job is one tap from the front page, and the top of a job has check boxes (Tom 12/26)", () => {
   const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8");
-  assert.match(app, /onclick="App\.jobs\(\)">See all my jobs</);
+  assert.match(app, /onclick="App\.jobs\(\)">See all my jobs/);
   assert.match(app, /class="ticks">\$\{confirmed\(j, s, photos, span\)\}/);
 });
 test("every photo box has a big check box, and receipts are just Receipts (Tom 12/26)", () => {
@@ -293,4 +293,30 @@ test("after photos and ending miles say after the work is done (a tester caught 
   assert.match(app, /Take these once the work is done, before you tap Finish job\./);
   assert.match(app, /Take this once the work is done, before you tap Finish job\./);
   assert.doesNotMatch(app, /any time before you finish the job/);
+});
+
+test("a new name asks: same one, or a different one? Either way the jobs keep a home (a tester, 12/29)", async () => {
+  const app = read("app.js"), at = app.indexOf("async ownName("), code = app.slice(at, app.indexOf("  async saveCar(", at)).trim().replace(/,$/, ""), C = require("../checks.js");
+  const run = (jobs, answers) => { const asked = []; const o = new Function("DB", "C", "esc", "pop", `return { ${code} }`)({ all: async () => jobs }, C, x => x, async q => { asked.push(q.title); return answers.shift(); }); return { o, asked }; };
+  const down = { name: "Downstairs purifier", vin: "", gear: true, any: true, place: "12 Main St" }, up = { ...down, name: "Upstairs purifier" }, job = { vehicle: "Downstairs purifier", vin: "" };
+  let t = run([job], [{ value: "same" }]), got = await t.o.ownName(down, null, { ...up });
+  assert.deepEqual(got.was, ["Downstairs purifier"]); assert.ok(C.sameCar(job, got), "its old job comes with it"); assert.equal(t.asked.length, 1);
+  t = run([job], [{ value: "new" }]); got = await t.o.ownName(down, null, { ...up });
+  assert.deepEqual([got.fresh, got.was, got.place], [true, undefined, undefined]); assert.ok(!C.sameCar(job, got));
+  t = run([job], [{ value: "" }]); assert.equal(await t.o.ownName(down, null, { ...up }), null, "Cancel changes nothing");
+  t = run([], []); assert.equal((await t.o.ownName(down, null, { ...up })).name, "Upstairs purifier"); assert.equal(t.asked.length, 0, "no jobs yet = nothing to ask");
+  const renamed = { ...up, was: ["Downstairs purifier"] };
+  t = run([job], []); assert.deepEqual((await t.o.ownName(renamed, null, { ...up, noMeter: true })).was, ["Downstairs purifier"], "changing something else keeps it");
+  t = run([job], [{ value: true, input: "Cellar purifier" }]); assert.equal((await t.o.ownName({}, renamed, { ...down })).name, "Cellar purifier", "a name something had before can't be used by another thing");
+});
+
+test("the phone's back button closes what's on top, and only the front screen leaves the app (a tester, 12/29)", () => {
+  const app = read("app.js"), code = app.slice(app.indexOf("const PhoneBack = {"), app.indexOf("const App = {")), did = [];
+  const el = {}, $ = id => el[id] || (el[id] = { style: { display: "none" }, querySelector: () => null, click() { did.push(id); this.style.display = "none"; } });
+  const App = { screen: "job", back() { did.push("back"); this.screen = "home"; } }, pop = { no: () => { did.push("cancel"); $("pop").style.display = "none"; } }, made = [];
+  class CloseWatcher { constructor() { made.push(this); } destroy() { this.gone = true; } }
+  const P = new Function("$", "App", "pop", "navigator", "window", "CloseWatcher", `${code}; return PhoneBack;`)($, App, pop, { userAgent: "Mozilla/5.0 (Linux; Android 15)" }, { CloseWatcher }, CloseWatcher);
+  $("view").style.display = "flex"; $("pop").style.display = "flex"; P.watch();
+  while (P.on) P.on.onclose();
+  assert.deepEqual(did, ["cancel", "back"]); assert.equal($("view").style.display, "none"); assert.equal(made.length, 3); assert.equal(P.on, null);
 });
