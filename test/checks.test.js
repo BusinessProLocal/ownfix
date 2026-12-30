@@ -248,3 +248,24 @@ test("a dark dash doesn't make the camera refocus over and over (Tom 12/26)", ()
   const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8");
   assert.match(app, /this\.tries >= 2/); assert.match(app, /this\.lastTry = 0; this\.tries = 0;/);
 });
+
+test("a verified car needs the old part and the new part, unless nothing was replaced; finished jobs and other kinds don't (Tom 12/29)", () => {
+  const order = ["oldpart", "newpart"], none = () => 0, car = { ver: 7, closedAt: null, vin: "V" };
+  assert.deepEqual(C.missingKinds(car, order, none), order);
+  assert.deepEqual(C.missingKinds({ ...car, noSwap: true }, order, none), []);
+  assert.deepEqual(C.missingKinds({ ...car, ver: 6, closedAt: 5 }, order, none), []);
+  assert.deepEqual(C.missingKinds({ ...car, closedAt: 5 }, order, none), order);
+  assert.deepEqual(C.missingKinds({ ...car, gear: true }, order, none), []);
+});
+test("a car job that's just a record needs only before and after, and can't be Gold or Silver (Tom 12/29)", () => {
+  const order = ["odo_start", "vin", "before", "oldpart", "during", "newpart", "video", "receipt", "after", "odo_end"];
+  const quick = { ver: 7, closedAt: null, vin: "", quick: true, gear: true, noVin: true, noMeter: true };
+  assert.deepEqual(C.missingKinds(quick, order, () => 0), ["before", "after"]);
+  const g = C.grade({ ...quick, closedAt: 5 }, () => 1, []);
+  assert.equal(g.grade, "photo"); assert.match(g.why[0], /VIN and miles weren't checked/);
+});
+test("adding something: four kinds, house and anything else apart (Tom 12/29)", () => {
+  const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "../app.js"), "utf8");
+  assert.match(app, /\["any", "My house"\], \["other", "Anything else"\]/);
+  assert.doesNotMatch(app, /"My house or anything else"/);
+});

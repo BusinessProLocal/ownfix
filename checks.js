@@ -205,6 +205,8 @@
     if (job && job.gear) return kind === "vin" ? !job.noVin : kind === "odo_start" ? !job.noMeter : kind === "before" || kind === "after";
     if (kind === "vin") return strict(job) || !!(job && job.ver >= 4 && job.vin);
     if (kind === "receipt") return strict(job) && !job.noParts;
+    // 12/29 (Tom): "you got to have the old part and you got to have a new part." Verified cars and trucks, unless nothing was replaced.
+    if (kind === "oldpart" || kind === "newpart") return !!job && (!job.closedAt || job.ver >= 7) && !job.noSwap;
     return ["odo_start", "before", "after", "odo_end"].includes(kind);
   }
   // A VIN photo with no VIN to match it to doesn't count yet.
@@ -224,7 +226,7 @@
     const wait = checks.filter(([, v]) => v === "unread");
     if (wait.length) return { grade: "waiting", why: ["The photos get checked when there's a signal"] };
     if (job.gear && !job.noVin && job.vinCheck === "photo") return { grade: "solid", why: ["The app couldn't read the serial number. Zoom in on the photo to check it."] };
-    if (job.gear) return job.noVin ? { grade: "photo", why: job.any ? [] : ["Gold also needs a number to match"] } : { grade: "gold", why: [] };
+    if (job.gear) return job.noVin ? { grade: "photo", why: job.quick ? ["The VIN and miles weren't checked. A warranty company may not accept this one."] : job.any ? [] : ["Gold also needs a number to match"] } : { grade: "gold", why: [] };
     const more = [];
     if (!has("during") && !has("video") && !(has("oldpart") && has("newpart"))) more.push("photos or video of you doing the work");
     if (!has("receipt") && !job.noParts) more.push("a receipt");

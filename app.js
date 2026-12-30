@@ -75,7 +75,7 @@ const miles = n => (n == null || n === "") ? "—" : Number(n).toLocaleString() 
 const hours = n => (n == null || n === "") ? "—" : Number(n).toLocaleString() + (Number(n) === 1 ? " hour" : " hours");
 const meter = x => x && x.gear ? hours : miles; // equipment runs on hours
 const MOVES = ["before", "oldpart", "during", "newpart", "receipt", "after"]; // the boxes a picture can move between
-const nameOf = (job, kind) => (job && job.any && kind === "vin" && "House number") || (job && job.gear && { odo_start: "Hour meter", vin: "Serial number" }[kind]) || KINDS[kind].name;
+const nameOf = (job, kind) => (job && job.any && kind === "vin" && "House number") || (job && job.gear && !job.quick && { odo_start: "Hour meter", vin: "Serial number" }[kind]) || KINDS[kind].name;
 const $ = id => document.getElementById(id);
 async function sha256(blob) {
   if (!crypto.subtle) return "";
@@ -1285,7 +1285,7 @@ const App = {
       }
       if (!cars().some(Boolean)) for (const [n, c] of [data.vehicle, data.vehicle2].entries()) {
         if (!c || !c.name) continue;
-        setCar(n, { name: String(c.name), vin: String(c.vin || ""), ...Object.fromEntries(["gear", "any", "noVin", "noMeter"].filter(k => c[k]).map(k => [k, true])), ...(c.any && c.place ? { place: String(c.place).slice(0, 80) } : {}), ...(c.any && c.spot ? { spot: true } : {}), ...(Array.isArray(c.was) && c.was.length ? { was: c.was.slice(-10).map(x => String(x).slice(0, 120)) } : {}) });
+        setCar(n, { name: String(c.name), vin: String(c.vin || ""), ...Object.fromEntries(["gear", "any", "other", "noVin", "noMeter"].filter(k => c[k]).map(k => [k, true])), ...(c.any && c.place ? { place: String(c.place).slice(0, 80) } : {}), ...(c.any && c.spot ? { spot: true } : {}), ...(Array.isArray(c.was) && c.was.length ? { was: c.was.slice(-10).map(x => String(x).slice(0, 120)) } : {}) });
         const pic = data.items.find(item => item.id === CAR_PHOTOS[n]);
         if (pic) { const p = data.photo(pic); await DB.put("photos", { ...p, blob: new Blob([await p.blob.arrayBuffer()], { type: p.blob.type }) }); }
       }
@@ -1326,13 +1326,13 @@ const App = {
     if (second && cars()[0] && cars()[1]) return; // never write over one that is there
     const n = second ? (cars()[0] ? 1 : 0) : carOn(), v = (!second && cars()[n]) || {}, other = cars()[1 - n];
     if (!v.name) { // 12/26 (Tom): not just cars and trucks
-      const what = kind ? { value: kind } : await pop({ title: "What are you adding?", text: "If you drive it on the road, pick the first one.", buttons: [{ text: "Car, truck, motorcycle or motorhome", cls: "gold", value: "car" }, { text: "Mower, tractor or equipment", cls: "gold", value: "gear" }, { text: "My house or anything else", cls: "gold", value: "any" }, { text: "Cancel", cls: "ghost", value: false }] });
+      const what = kind ? { value: kind } : await pop({ title: "What are you adding?", text: "If you drive it on the road, pick the first one.", buttons: [{ text: "Car, truck, motorcycle or motorhome", cls: "gold", value: "car" }, { text: "Mower, tractor or equipment", cls: "gold", value: "gear" }, { text: "My house", cls: "gold", value: "any" }, { text: "Anything else", cls: "gold", value: "other" }, { text: "Cancel", cls: "ghost", value: false }] });
       if (!what.value) return;
-      if (what.value !== "car") return this.editGear(n, { ...v, any: what.value === "any" }, other);
+      if (what.value !== "car") return this.editGear(n, { ...v, any: what.value === "any" || what.value === "other", other: what.value === "other" }, other);
     } else if (v.gear) return this.editGear(n, v, other);
     let vin = v.vin || "", name = v.name || "";
-    const how = await pop({ title: "Vehicle", text: "Take a picture of the VIN and we'll fill in everything. It's on the driver's door sticker, or the frame by the handlebars on a motorcycle.<br><br>A scanned VIN goes to the U.S. government's free vehicle lookup to get the year, make and model.",
-      buttons: [{ text: "Take a picture of the VIN", cls: "gold", value: "scan" }, { text: "Type it in", cls: "ghost", value: "type" }, ...(v.name && other ? [{ text: "Take this vehicle off", cls: "danger", value: "off" }] : []), { text: "Cancel", cls: "ghost", value: false }] });
+    const how = await pop({ title: "Vehicle", text: `${v.name ? "" : "Type in the year, make and model, and you're ready to go. "}Or take a picture of the VIN and we'll fill in everything. It's on the driver's door sticker, or the frame by the handlebars on a motorcycle.<br><br>A scanned VIN goes to the U.S. government's free vehicle lookup to get the year, make and model.`,
+      buttons: [...(v.name ? [{ text: "Take a picture of the VIN", cls: "gold", value: "scan" }, { text: "Type it in", cls: "ghost", value: "type" }] : [{ text: "Type it in", cls: "gold", value: "type" }, { text: "Take a picture of the VIN", cls: "navy", value: "scan" }]), ...(v.name && other ? [{ text: "Take this vehicle off", cls: "danger", value: "off" }] : []), { text: "Cancel", cls: "ghost", value: false }] });
     if (!how.value) return;
     if (how.value === "off") return this.dropCar(n);
     if (how.value === "scan") {
@@ -1354,8 +1354,8 @@ const App = {
     const a = await pop({ title: "Vehicle", text: "Year, make and model", input: { placeholder: "2020 Acura MDX Sport Hybrid", value: name },
       buttons: [{ text: "Next", cls: "gold", value: true }, { text: "Cancel", cls: "ghost", value: false }] });
     if (!a.value || !a.input) return;
-    while (!how.read) {
-      const b = await pop({ title: "VIN", text: "17 letters and numbers. It locks every job to this vehicle.", input: { placeholder: "VIN", value: vin },
+    while (!how.read && v.name) { // a new one doesn't get asked: a job that's being verified asks for it
+      const b = await pop({ title: "VIN", text: "17 letters and numbers. It locks every verified job to this vehicle.", input: { placeholder: "VIN", value: vin },
         buttons: [{ text: "Save", cls: "gold", value: true }, { text: "Skip for now", cls: "ghost", value: "skip" }] });
       if (b.value === "skip") { vin = v.vin || ""; break; } // the job asks for it
       vin = (b.input || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -1372,6 +1372,7 @@ const App = {
     const low = x => String(x || "").toLowerCase().trim(), names = c => c ? [c.name, ...(c.was || [])].map(low) : [];
     let fresh = false;
     if (v.was) next = { ...next, was: v.was };
+    if (v.name && v.vin && v.vin === next.vin && low(v.name) !== low(next.name)) next = { ...next, was: [...new Set([...(v.was || []), v.name])].filter(x => low(x) !== low(next.name)).slice(-10) };
     // 12/29 (a tester): he changed the name to start on the next one, and the first one's job was left with nothing to belong to
     if (v.name && !v.vin && !next.vin && low(v.name) !== low(next.name)) {
       const had = (await DB.all("jobs")).filter(j => C.sameCar(j, v)).length;
@@ -1414,14 +1415,14 @@ const App = {
     this.pickCar(n);
   },
   async editGear(n, v, other) {
-    const a = await pop({ title: v.name ? "Change the name" : "What is it?", text: v.any ? "Anything you take care of." : "Make and kind, so a buyer knows what it is.", input: { placeholder: v.any ? "My house" : "Craftsman riding mower", value: v.name || "" },
+    const a = await pop({ title: v.name ? "Change the name" : "What is it?", text: v.any ? "Anything you take care of." : "Make and kind, so a buyer knows what it is.", input: { placeholder: v.other ? "Living room air purifier" : v.any ? "My house" : "Craftsman riding mower", value: v.name || "" },
       buttons: [{ text: "Next", cls: "gold", value: true }, ...(v.name && other ? [{ text: "Take this off", cls: "danger", value: "off" }] : []), { text: "Cancel", cls: "ghost", value: false }] });
     if (a.value === "off") return this.dropCar(n);
     if (!a.value || !a.input) return;
     const h = v.any ? { value: "no" } : await pop({ title: "Does it have an hour meter?", text: "It shows how many hours the engine has run. Most riding mowers and tractors have one.",
       buttons: [{ text: "Yes", cls: "gold", value: "yes" }, { text: "No", cls: "ghost", value: "no" }] });
     const spot = v.any ? Object.fromEntries(["place", "spot", "at", "found"].filter(k => v[k]).map(k => [k, v[k]])) : {};
-    let next = { name: a.input, vin: v.vin || "", gear: true, ...spot, ...(v.any ? { any: true } : {}), ...(v.noVin || v.any ? { noVin: true } : {}), ...(h.value === "no" ? { noMeter: true } : {}) };
+    let next = { name: a.input, vin: v.vin || "", gear: true, ...spot, ...(v.any ? { any: true } : {}), ...(v.other ? { other: true } : {}), ...(v.noVin || v.any ? { noVin: true } : {}), ...(h.value === "no" ? { noMeter: true } : {}) };
     next = await this.ownName(v, other, next);
     if (!next) return;
     return this.putCar(n, v, other, next);
@@ -1496,10 +1497,10 @@ const App = {
     const all = cars(), full = !!(all[0] && all[1]), rows = [];
     for (const [n, c] of all.entries()) if (c) {
       const pic = await DB.get("photos", CAR_PHOTOS[n]);
-      rows.push(`<button class="jobrow" onclick="App.workOn(${n})"><div class="thumb">${pic ? `<img src="${this.url(pic.blob)}" alt="">` : "No photo"}</div><div><b>${esc(c.name)}</b><small>${c.any ? "House or anything else" : c.gear ? "Mower or equipment" : "Vehicle"}</small></div></button>`);
+      rows.push(`<button class="jobrow" onclick="App.workOn(${n})"><div class="thumb">${pic ? `<img src="${this.url(pic.blob)}" alt="">` : "No photo"}</div><div><b>${esc(c.name)}</b><small>${c.other ? "Anything else" : c.any ? (/\b(house|home)\b/i.test(c.name) ? "House" : "House or anything else") : c.gear ? "Mower or equipment" : "Vehicle"}</small></div></button>`);
     }
     $("main").innerHTML = `<h1 class="head">What are you working on?</h1>${rows.join("")}<h2 class="head">Add something new</h2>${full ? `<p class="note">You have 2 on this phone, and that's the most it holds right now. Take one off from the front screen to add another. Its jobs stay saved.</p>`
-      : [["car", "Car, truck, motorcycle or motorhome"], ["gear", "Mower, tractor or equipment"], ["any", "My house or anything else"]].map(([k, t]) => `<button class="btn ghost" onclick="App.addThing('${k}')">+ ${t}</button>`).join("")}`;
+      : [["car", "Car, truck, motorcycle or motorhome"], ["gear", "Mower, tractor or equipment"], ["any", "My house"], ["other", "Anything else"]].map(([k, t]) => `<button class="btn ghost" onclick="App.addThing('${k}')">+ ${t}</button>`).join("")}`;
     scrollTo(0, 0);
   },
   workOn(n) { localStorage.setItem("tw_car", String(n)); return this.newJob(); },
@@ -1538,7 +1539,7 @@ const App = {
   async startJob(picked, fromList) {
     const v = vehicle();
     this.atWork(v, picked);
-    const t = await pop({ title: "New job", text: fromList ? "Add anything else, like front or rear, or just tap Next." : "What are you doing?", input: { placeholder: v.any ? "New furnace filter" : v.gear ? "Blades sharpened" : "Transmission fluid change, front and rear", value: picked || "" },
+    const t = await pop({ title: "New job", text: fromList ? "Add anything else, like front or rear, or just tap Next." : "What are you doing?", input: { placeholder: v.other ? "Cleaned the filter" : v.any ? "New furnace filter" : v.gear ? "Blades sharpened" : "Transmission fluid change, front and rear", value: picked || "" },
       buttons: [{ text: "Next", cls: "gold", value: true }, { text: "Cancel", cls: "ghost", value: false }] });
     if (!t.value || !t.input) return this.newJob();
     this.atWork(v, t.input);
@@ -1550,12 +1551,33 @@ const App = {
       if (w.value === "go") break;
       window.open(howToUrl({ vehicle: v.name, title: t.input }), "_blank", "noopener");
     }
+    const how = v.gear ? "yes" : await this.askVerify(), quick = how === "quick";
+    if (!how) return this.newJob();
     // 12/26 (Tom): it opens the job card, not the camera. He picks what to do from there; tap() keeps the photos in order.
-    const job = { id: uid(), ver: 6, title: t.input, vehicle: v.name, vin: v.vin || "",
-      ...(v.gear ? { gear: true, ...(v.any ? { any: true, ...Object.fromEntries(["place", "spot", "at", "found"].filter(k => v[k]).map(k => [k, v[k]])) } : {}), ...(v.noMeter ? { noMeter: true } : {}), ...(v.noVin ? { noVin: true } : {}) } : {}),
+    const job = { id: uid(), ver: 7, title: t.input, vehicle: v.name, vin: quick ? "" : v.vin || "",
+      ...(quick ? { quick: true, gear: true, noVin: true, noMeter: true } : {}), ...(v.gear ? { gear: true, ...(v.other ? { other: true } : {}), ...(v.any ? { any: true, ...Object.fromEntries(["place", "spot", "at", "found"].filter(k => v[k]).map(k => [k, v[k]])) } : {}), ...(v.noMeter ? { noMeter: true } : {}), ...(v.noVin ? { noVin: true } : {}) } : {}),
       startedAt: Date.now(), closedAt: null, startMiles: null, endMiles: null, notes: "", tools: [] };
     await DB.put("jobs", job);
     return this.job(job.id);
+  },
+  // 12/29 (Tom): "there's going to be some cars or trucks where people ain't going to want to check the VIN... they don't have to."
+  // quick = a car or truck job that's just a record: before and after, and nothing about the VIN or the miles. It can't be Gold.
+  async askVerify() {
+    const r = await pop({ title: "Do you want this job verified?", text: "<b>Verify it</b> for a warranty, or if you might sell it. You'll take pictures of the VIN and the miles, before and after, the old part and the new part, and your receipt.<br><br><b>Just keep a record</b> only needs before and after photos. A warranty company may not accept that one.",
+      buttons: [{ text: "Verify it", cls: "gold", value: "yes" }, { text: "Just keep a record", cls: "navy", value: "quick" }, { text: "Cancel", cls: "ghost", value: "" }] });
+    return r.value;
+  },
+  async setQuick(id, on) {
+    const j = await DB.get("jobs", id);
+    if (!j || j.closedAt) return;
+    const typed = $("notes"); if (typed) j.notes = typed.value;
+    if (on) Object.assign(j, { quick: true, gear: true, noVin: true, noMeter: true, vin: "", startMiles: null, endMiles: null }), ["startCheck", "endCheck", "vinCheck", "noSwap"].forEach(k => delete j[k]);
+    else {
+      const car = cars().find(c => c && !c.gear && C.sameCar(j, c));
+      for (const k of ["quick", "gear", "noVin", "noMeter"]) delete j[k];
+      j.vin = (car && car.vin) || "";
+    }
+    await DB.put("jobs", j); return this.job(id);
   },
   async gearNumber(job) {
     const r = await pop({ title: "Serial number", text: "Take a photo of the number sticker. It proves the work was done on this machine.<br><br>It's usually under the seat or on the frame.",
@@ -1566,7 +1588,7 @@ const App = {
   },
   // 12/17 (Tom): the safety reminder comes up once, right before the first before photo, and goes on the record.
   async beforeWork(job) {
-    await pop({ title: "Safety first", text: `<div style="text-align:left">${(job.any ? C.HOUSE_SAFETY : job.gear ? C.GEAR_SAFETY : C.SAFETY).map(x => "&bull; " + esc(x)).join("<br>")}</div>`,
+    await pop({ title: "Safety first", text: `<div style="text-align:left">${(job.any ? C.HOUSE_SAFETY : job.gear && !job.quick ? C.GEAR_SAFETY : C.SAFETY).map(x => "&bull; " + esc(x)).join("<br>")}</div>`,
       buttons: [{ text: "Seen safety suggestions", cls: "gold", value: true }] });
     job.safetySeenAt = Date.now();
     await DB.put("jobs", job);
@@ -1603,22 +1625,25 @@ const App = {
       <h3 class="conf">${open ? "Confirmed so far" : "Confirmed"}</h3>
       <div class="ticks">${confirmed(j, s, photos, span)}${j.safetySeenAt ? tick(true, `Safety suggestions seen ${fmt(j.safetySeenAt)}`) : ""}${Sync.on() ? (await Sync.isSaved(j) ? tick(true, `Saved online ${fmt(Sync.savedAt(id))}`) : tick(false, "Saved online", "Not saved yet")) : ""}</div>
       ${!open && j.any && j.at && placeInfo(j, photos)?.ok ? mapBox(j.at) : ""}
-      <div class="checks">${j.gear && j.noVin && !j.any ? `<div class="chk dim">– No number on it</div>` : ""}
+      <div class="checks">${j.gear && j.noVin && !j.any && !j.quick ? `<div class="chk dim">– No number on it</div>` : ""}
       ${j.restoredAt ? `<div class="chk dim">– Brought in from a backup ${fmtDate(j.restoredAt)}, fingerprints matched</div>` : ""}</div>
     </div>`;
     // still open = still fixable
     if (open && j.startMiles != null && !settled(j.startCheck) && needed(j, "odo_start")) h += `<button class="btn ghost" onclick="App.fixCheck('${id}','odo_start')">Fix the ${j.gear ? "hours" : "starting miles"}</button>`;
     if (open && j.vinCheck === "notverified") h += `<button class="btn ghost" onclick="App.fixCheck('${id}','vin')">Take the ${j.gear ? "number" : "VIN"} photo again</button>`;
     if (open && j.endCheck === "notverified") h += `<button class="btn ghost" onclick="App.tap('${id}','odo_end')">Fix the ending miles</button>`;
+    if (open && j.quick && !s.n("vin") && !s.n("odo_start") && !s.n("odo_end")) h += `<button class="btn ghost" onclick="App.setQuick('${id}',false)">Verify it (VIN and miles)</button>`;
+    else if (open && !j.gear && j.startMiles == null && !s.n("vin") && !s.n("odo_start") && !s.n("odo_end")) h += `<button class="btn ghost" onclick="App.setQuick('${id}',true)">Don't need it verified? Just keep a record</button>`;
     if (open && s.missing.length) h += `<p class="note tapnote">Tap anything on the list, or scroll down.</p>`;
-    if (open && j.any) h += this.whereCard(j);
+    if (open && j.any && !j.other) h += this.whereCard(j);
     for (const k of ORDER) {
-      if (j.gear && (k === "odo_end" || k === "odo_start" && j.noMeter || k === "vin" && j.noVin && !j.any)) continue;
+      if (j.gear && !(j.quick && s.n(k)) && (k === "odo_end" || k === "odo_start" && j.noMeter || k === "vin" && j.noVin && (!j.any || j.other))) continue;
       const away = (j.away || []).filter(p => p.kind === k);
       const list = photos.concat(away).filter(p => p.kind === k);
       const noParts = k === "receipt" && j.noParts && !list.length;
-      const tag = noParts ? `<span class="have">No parts bought</span>` : needed(j, k) ? (s.missing.includes(k) ? `<span class="need">Needed</span>` : "") : list.length ? "" : `<span class="opt">Optional</span>`;
-      const redo = { odo_start: j.startCheck, odo_end: j.endCheck, vin: j.vinCheck }[k] === "notverified", done = !redo && (noParts || (needed(j, k) ? !s.missing.includes(k) : list.length > 0));
+      const noSwap = !!j.noSwap && !j.gear && (k === "oldpart" || k === "newpart") && !list.length;
+      const tag = noParts ? `<span class="have">No parts bought</span>` : noSwap ? `<span class="have">Nothing was replaced</span>` : needed(j, k) ? (s.missing.includes(k) ? `<span class="need">Needed</span>` : "") : list.length ? "" : `<span class="opt">Optional</span>`;
+      const redo = { odo_start: j.startCheck, odo_end: j.endCheck, vin: j.vinCheck }[k] === "notverified", done = !redo && (noParts || noSwap || (needed(j, k) ? !s.missing.includes(k) : list.length > 0));
       // 12/25 (Tom): the whole box is a button until the job is finished
       const one = k === "vin" || k.startsWith("odo"), add = open ? `<button class="addt">${one && list.length ? "Retake" : k === "video" ? "+<br>Record" : "+<br>Photo"}</button>` : "";
       h += `<div class="card sec${open ? " tap" : ""}"${open ? ` onclick="App.tapBox(event,'${id}','${k}')"` : ""}><h3 class="boxed"><i class="bigck ${done ? "done" : redo || needed(j, k) ? "todo" : ""}" role="img" aria-label="${done ? "Done" : "Not done"}">${done ? "&#10003;" : ""}</i><b>${nameOf(j, k)}</b>${tag}</h3>`;
@@ -1626,13 +1651,14 @@ const App = {
           ? `<div class="vtile" style="cursor:default"><small style="padding:4px">${fmt(p.takenAt)}<br>On the phone that took it</small></div>` : p.kind === "video"
           ? `<div class="vtile" onclick="App.view('${p.id}')"><span>&#9654;</span><small>${mmss(p.secs || 0)}</small></div>`
           : `<img src="${this.url(p.blob)}" onclick="App.view('${p.id}')" alt="">`).join("")}${add}</div>`
-        : `<div class="empty">${k === "video" ? `Record the job in the app: stamped, fingerprinted and locked to this job.${j.gear ? "" : " A Gold record needs photos or video of the work."}`
-          : k === "during" ? (j.gear ? "You doing the work." : "A Gold record needs photos or video of the work.")
-          : k === "oldpart" ? "Show why it had to go, and that it came off." : k === "newpart" ? "Get the part number in the picture before it goes on."
-          : k === "receipt" ? (noParts ? "Nothing was bought for this job." : j.any ? "Good to have on a big job, like a remodel." : j.gear ? "Good to have on a big job." : "Your warranty company may ask for it.")
+        : `<div class="empty">${k === "video" ? `Record the job in the app: stamped, fingerprinted and locked to this job.${j.noSwap && !j.gear ? " A Gold record needs photos or video of the work." : ""}`
+          : k === "during" ? (j.gear || !j.noSwap ? "You doing the work." : "A Gold record needs photos or video of the work.")
+          : noSwap ? "Nothing was replaced on this job." : k === "oldpart" ? "Show why it had to go, and that it came off." : k === "newpart" ? "Get the part number in the picture before it goes on."
+          : k === "receipt" ? (noParts ? "Nothing was bought for this job." : j.any && !j.other ? "Good to have on a big job, like a remodel." : j.gear ? "Good to have on a big job." : "Your warranty company may ask for it.")
           : !open ? "None." : k === "vin" ? (j.any ? "The front of the house with the number showing, so a buyer knows it's the right one." : j.gear ? "The number sticker. It's usually under the seat or on the frame." : "The sticker on the driver's door, or the plate on the dash. On a motorcycle, the frame by the handlebars. It locks this job to your vehicle.")
           : k === "after" ? "Take these once the work is done, before you tap Finish job." : k === "odo_end" ? "Take this once the work is done, before you tap Finish job." : "None yet."}</div>${add ? `<div class="grid">${add}</div>` : ""}`;
       if (k === "vin" && j.gear && open && !j.vin && !j.any) h += `<button class="btn ghost" onclick="App.noNum('${id}')">No number on it</button>`;
+      if (k === "oldpart" && open && !j.gear && !s.n("oldpart") && !s.n("newpart")) h += `<button class="btn ghost" onclick="App.noSwap('${id}')">${j.noSwap ? "I did replace something" : "Nothing was replaced"}</button>`;
       if (k === "receipt" && open && !list.length && !j.gear) h += `<button class="btn ghost" onclick="App.noParts('${id}')">${noParts ? "I did buy parts" : "No parts bought"}</button>`;
       if (k === "receipt") h += `${(j.parts || []).map((t, i) => `<div class="tool"><span>Part ${esc(t)}</span>${open ? `<button class="x" onclick="App.delPart('${id}',${i})" aria-label="Remove">&#10005;</button>` : ""}</div>`).join("")}
         ${open ? `<button class="btn ghost" onclick="App.addParts('${id}')">+ Part numbers</button>` : ""}`;
@@ -1692,6 +1718,13 @@ const App = {
     await noNumber(j);
     this.job(id);
   },
+  async noSwap(id) {
+    const j = await DB.get("jobs", id);
+    if (!j || j.closedAt) return;
+    if (j.noSwap) delete j.noSwap; else j.noSwap = true;
+    await DB.put("jobs", j);
+    this.job(id);
+  },
   async noParts(id) {
     const j = await DB.get("jobs", id);
     if (!j || j.closedAt) return;
@@ -1703,6 +1736,7 @@ const App = {
   async add(id, kind) {
     const j = await DB.get("jobs", id);
     const n = await Cam.shoot(j, kind, { min: 1 });
+    if ((kind === "oldpart" || kind === "newpart") && n && j.noSwap) { delete j.noSwap; await DB.put("jobs", j); }
     if (kind === "receipt" && n && j.noParts) { delete j.noParts; await DB.put("jobs", j); }
     if (kind === "receipt" && n) return this.addParts(id);
     this.job(id);
@@ -1840,9 +1874,9 @@ const App = {
       for (const p of pick) { const d = await small(p); if (d) imgs += `<figure><img src="${d}" alt=""><figcaption>${esc(nameOf(j, p.kind))}<br>${fmt(p.takenAt)}</figcaption></figure>`; }
       body += `<section><h2>${esc(j.title)}</h2>
         <p>${fmt(j.startedAt)} to ${fmt(j.closedAt)}${j.gear ? (j.noMeter ? "" : `<br>Hours: ${hours(j.startMiles).replace(/ hours?/, "")}`) : `<br>Miles: ${miles(j.startMiles)} → ${miles(j.endMiles)}`}
-        ${j.startCheck ? `<br>${j.gear ? "Hours" : "Starting miles"}: ${plain[j.startCheck] || ""}` : ""}${j.endCheck ? `<br>Ending miles: ${plain[j.endCheck] || ""}` : ""}${j.vinCheck ? `<br>${nameOf(j, "vin")}: ${plain[j.vinCheck] || ""}` : ""}${j.gear && j.noVin && !j.any ? "<br>No serial number on it" : ""}
+        ${j.startCheck ? `<br>${j.gear ? "Hours" : "Starting miles"}: ${plain[j.startCheck] || ""}` : ""}${j.endCheck ? `<br>Ending miles: ${plain[j.endCheck] || ""}` : ""}${j.vinCheck ? `<br>${nameOf(j, "vin")}: ${plain[j.vinCheck] || ""}` : ""}${j.quick ? "<br>The VIN and miles weren't checked" : j.gear && j.noVin && !j.any ? "<br>No serial number on it" : ""}
         ${placeInfo(j, ph) ? `<br>Done at: <b>${esc(j.place)}</b><br>${esc(placeInfo(j, ph).word)}` : ""}
-        <br>Record: <b>${esc(status(j, ph).name)}</b>${(j.parts || []).length ? `<br>Part numbers: ${esc(j.parts.join(", "))}` : ""}${j.noParts ? "<br>No parts bought" : ""}
+        <br>Record: <b>${esc(status(j, ph).name)}</b>${(j.parts || []).length ? `<br>Part numbers: ${esc(j.parts.join(", "))}` : ""}${j.noSwap ? "<br>Nothing was replaced" : ""}${j.noParts ? "<br>No parts bought" : ""}
         ${J.workSpan(ph.concat(j.away || [])) ? `<br>Before to after photos: ${J.spanText(J.workSpan(ph.concat(j.away || [])))}` : ""}${j.restoredAt ? `<br>Brought in from a backup ${fmtDate(j.restoredAt)}; every photo matched its fingerprint` : ""}
         ${j.safetySeenAt ? `<br>Safety suggestions seen ${fmt(j.safetySeenAt)}` : ""}
         ${(j.tools || []).length ? `<br>Tools: ${esc(j.tools.join(", "))}` : ""}${j.notes ? `<br>Notes: ${esc(j.notes)}` : ""}</p>
@@ -1876,7 +1910,7 @@ ${body}</main></body></html>`;
     const every = (await DB.photosFor(j.id)).sort((a, b) => a.takenAt - b.takenAt), pics = every.filter(p => p.kind !== "video"), vids = every.filter(p => p.kind === "video" && (p.clean || !p.geo)), s = status(j, every), span = J.spanText(J.workSpan(every.concat(j.away || [])));
     const at = placeInfo(j, every), number = C.reportNo(j.id), mi = j.startMiles != null && j.endMiles != null;
     const glance = [["Record", s.name], ["Finished", fmtDate(j.closedAt)], span ? ["Time", span] : null, j.gear ? (j.noMeter ? null : ["Hours", hours(j.startMiles).replace(/ hours?/, "")]) : mi ? ["Miles", miles(j.endMiles).replace(/ miles?/, "")] : null, ["Pictures", `${pics.length} of ${pics.length}`]].filter(Boolean);
-    const lines = [[j.any ? "For" : j.gear ? "Equipment" : "Vehicle", j.vehicle], j.vin && [j.gear ? "Serial number" : "VIN", j.vin], at && ["Address", at.place], !j.gear && mi && ["Miles", `${miles(j.startMiles)} to ${miles(j.endMiles)}`],
+    const lines = [[j.any ? "For" : j.gear && !j.quick ? "Equipment" : "Vehicle", j.vehicle], j.vin && [j.gear ? "Serial number" : "VIN", j.vin], at && ["Address", at.place], !j.gear && mi && ["Miles", `${miles(j.startMiles)} to ${miles(j.endMiles)}`],
       (j.parts || []).length && ["Part numbers", j.parts.join(", ")], (j.tools || []).length && ["Tools used", j.tools.join(", ")]].filter(Boolean);
     const list = confirmed(j, s, every, span) + (j.safetySeenAt ? tick(true, `Safety suggestions seen ${fmt(j.safetySeenAt)}`) : ""); // the same list that's on the job
     return { j, pics, vids, at, videos: every.length - pics.length, badge: s.name, number, glance, lines, list };
@@ -2058,8 +2092,17 @@ ${body}</main></body></html>`;
     }
     // 12/25 (Tom): no VIN, no finished job
     if ((await missing()).includes("vin")) {
-      if (!(await ask("VIN needed", "Every job needs a photo of your VIN, so nobody can say it was a different vehicle. It's on the driver's door sticker, or the dash by the windshield. On a motorcycle, it's on the frame by the handlebars.", j.vin || !(await latestPhoto(j, "vin")) ? "Take the VIN photo" : "Enter the VIN")).value) return this.job(id);
+      if (!(await ask("VIN needed", "A verified job needs a photo of your VIN, so nobody can say it was a different vehicle. It's on the driver's door sticker, or the dash by the windshield. On a motorcycle, it's on the frame by the handlebars.", j.vin || !(await latestPhoto(j, "vin")) ? "Take the VIN photo" : "Enter the VIN")).value) return this.job(id);
       if (!(await takeVin(j))) return this.job(id);
+    }
+    // 12/29 (Tom): the old part and the new part, or say nothing was replaced
+    for (const k of ["oldpart", "newpart"]) if ((await missing()).includes(k)) {
+      const none = !(await missing()).includes("oldpart") || !(await missing()).includes("newpart") ? [] : [{ text: "Nothing was replaced", cls: "ghost", value: "none" }];
+      const r = await pop({ title: k === "oldpart" ? "Old part photo needed" : "New part photo needed", text: "A verified job shows the part that came off and the part that went on, like the old filter and the new filter.<br><br>Can't get the picture? <b>Just keep a record</b> finishes it without the VIN and miles being verified. You can't change it back.",
+        buttons: [{ text: "Take the photo", cls: "gold", value: "take" }, ...none, { text: "Just keep a record", cls: "ghost", value: "quick" }, { text: "Go back", cls: "ghost", value: "" }] });
+      if (r.value === "none") { j.noSwap = true; await DB.put("jobs", j); }
+      else if (r.value === "quick") return this.setQuick(id, true);
+      else if (!r.value || !(await Cam.shoot(j, k, { min: 1 }))) return this.job(id);
     }
     const wrong = [needed(j, "odo_start") && !settled(j.startCheck) && (j.gear ? "the hours" : "the starting miles"), needed(j, "vin") && !settled(j.vinCheck) && (j.gear ? "the serial number" : "the VIN")].filter(Boolean);
     if (wrong.length) {
@@ -2092,7 +2135,7 @@ ${body}</main></body></html>`;
     }
     const span = J.workSpan((await DB.photosFor(id)).concat(j.away || [])), time = J.timeCheck(j.title, span);
     if (!(await ask("Finish this job?", `${time && !time.ok ? `That was quick: ${J.spanText(span)} from the before to the after photos. We'd expect at least ${time.least} min, so that box won't be checked.<br><br>` : ""}The record locks. After this, the photos and ${j.gear ? "numbers" : "miles"} can't be changed.`, "Finish and lock it")).value) return this.job(id);
-    j.ver = 6;
+    j.ver = 7;
     j.closedAt = Date.now();
     await DB.put("jobs", j);
     this.job(id);
@@ -2121,6 +2164,7 @@ ${body}</main></body></html>`;
     const r = await pop({ title: "Which box does it go in?", text: "It keeps the date and time you took it.", buttons: [...to.map(k => ({ text: nameOf(j, k), cls: "navy", value: k })), { text: "Cancel", cls: "ghost", value: "" }] });
     if (!r.value) return;
     await DB.put("photos", { ...p, kind: r.value });
+    if ((r.value === "oldpart" || r.value === "newpart") && j.noSwap) { delete j.noSwap; await DB.put("jobs", j); }
     if (r.value === "receipt" && j.noParts) { delete j.noParts; await DB.put("jobs", j); }
     $("view").style.display = "none";
     return this.stay(j.id);

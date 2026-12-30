@@ -36,13 +36,14 @@
   function shareJob(job, code) {
     const n = k => job.has[k] || 0, missing = C.missingKinds(job, KINDS, n), { grade } = C.grade(job, n, missing), span = J.spanText(J.workSpan(job.times));
     const mi = !job.gear && job.startMiles != null, moved = job.endMiles != null && job.endMiles !== job.startMiles, pics = job.files.filter(f => f.type === "image/jpeg"), vids = job.files.filter(f => f.type !== "image/jpeg");
-    const rows = [[job.any ? "For" : job.gear ? "Equipment" : "Vehicle", job.vehicle], job.vin && !job.any && [job.gear ? "Serial number" : "VIN", job.vin], job.place && ["Address", `${job.place}${job.word ? ` (${job.word})` : ""}`],
+    const rows = [[job.any ? "For" : job.gear && !job.quick ? "Equipment" : "Vehicle", job.vehicle], job.vin && !job.any && [job.gear ? "Serial number" : "VIN", job.vin], job.place && ["Address", `${job.place}${job.word ? ` (${job.word})` : ""}`],
       mi && ["Miles", `${num(job.startMiles)}${moved ? ` to ${num(job.endMiles)}` : ""}`], job.gear && !job.noMeter && job.startMiles != null && ["Hours", num(job.startMiles)], ["Started", stamp(job.startedAt)], ["Finished", stamp(job.closedAt)],
-      span && ["Before to after photos", span], (job.parts || []).length && ["Part numbers", job.parts.join(", ")], job.noParts && ["Parts", "No parts bought"], (job.tools || []).length && ["Tools used", job.tools.join(", ")]].filter(Boolean);
+      span && ["Before to after photos", span], (job.parts || []).length && ["Part numbers", job.parts.join(", ")], job.noSwap && ["Replaced", "Nothing was replaced"], job.noParts && ["Parts", "No parts bought"], (job.tools || []).length && ["Tools used", job.tools.join(", ")]].filter(Boolean);
     const checks = [[job.gear ? "Hours" : "Starting miles", job.startCheck], ["Ending miles", job.gear ? "" : job.endCheck], [job.any ? "House number" : job.gear ? "Serial number" : "VIN", job.any && !job.files.some(f => f.kind === "vin") ? "" : job.vinCheck]].filter(([, v]) => READ[v]);
     const left = job.pictures - pics.length, more = job.clips - vids.length;
     return `<section class="job"><h2>${esc(job.title)}</h2><p>${esc(day(job.closedAt))}</p><span class="pill ${grade}">${NAMES[grade] || ""}</span>
       <dl>${rows.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl>
+      ${job.quick ? `<p class="cap">The VIN and miles weren't checked on this one.</p>` : ""}
       ${checks.length ? `<ul class="ticks">${checks.map(([t, v]) => `<li><i aria-hidden="true">${v === "verified" ? "&#10003;" : ""}</i><span>${t}: ${READ[v].charAt(0).toLowerCase() + READ[v].slice(1)}</span></li>`).join("")}</ul>` : ""}
       ${job.notes ? `<h3>Notes</h3><p class="notes">${esc(job.notes)}</p>` : ""}
       ${pics.length ? `<h3>Pictures</h3><div class="pics">${pics.map(f => `<figure><button type="button" class="pic" data-pic="${Number(f.n)}" aria-label="${esc(called(job, f.kind))}, see it bigger"><img src="${fileUrl(code, f.n)}" alt="${esc(called(job, f.kind))}" loading="lazy"></button><figcaption><b>${esc(called(job, f.kind))}</b><br>${esc(stamp(f.takenAt))}</figcaption></figure>`).join("")}</div>` : ""}

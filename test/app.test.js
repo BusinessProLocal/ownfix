@@ -61,7 +61,7 @@ test("the location is only stamped on a house that turned it on, and never kept 
   assert.match(app, /if \(!job\.any \|\| !job\.spot \|\| !navigator\.geolocation\) return;/);
   assert.equal((app.match(/watchPosition/g) || []).length, 1);
   assert.equal((app.match(/getCurrentPosition/g) || []).length, 1);
-  assert.match(app, /if \(open && j\.any\) h \+= this\.whereCard\(j\)/, "it only shows on a house job");
+  assert.match(app, /if \(open && j\.any && !j\.other\) h \+= this\.whereCard\(j\)/, "it only shows on a house job");
   assert.equal((app.match(/\blat:/g) || []).length, 1, "only the address lookup sends it");
   assert.doesNotMatch(app, /geo: /);
   assert.match(read("sync.js"), /const \{ away = \[\], place, spot, at, found, \.\.\.rest \}/, "it stays on this phone");
