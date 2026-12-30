@@ -93,13 +93,13 @@ const needed = C.needs;
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 // ---------------- pop-up ----------------
-function pop({ title, text, input, buttons }) {
+function pop({ title, text, input, body, ready, buttons }) {
   unzoom();
   return new Promise(res => {
     const box = $("popBox");
     box.innerHTML =
       (title ? `<h3>${esc(title)}</h3>` : "") +
-      (text ? `<p>${text}</p>` : "") +
+      (text ? `<p>${text}</p>` : "") + (body || "") +
       (input ? `<input id="popIn" type="${input.type || "text"}" inputmode="${input.mode || "text"}" placeholder="${esc(input.placeholder || "")}" value="${esc(input.value || "")}" style="margin-top:10px">` : "") +
       (buttons || [{ text: "OK", cls: "gold", value: true }]).map((b, i) => `<button class="btn ${b.cls || "gold"}" data-i="${i}">${esc(b.text)}</button>`).join("");
     // the phone's back button is the same as Cancel. No Cancel on it = it stays up, unless OK is the only answer.
@@ -108,12 +108,97 @@ function pop({ title, text, input, buttons }) {
     $("pop").style.display = "flex";
     const inp = $("popIn");
     if (inp) setTimeout(() => inp.focus(), 50);
+    if (ready) ready(box);
     box.querySelectorAll("button").forEach(btn => btn.onclick = () => {
       const b = (buttons || [{ value: true }])[btn.dataset.i];
+      if (b.check && !b.check()) return; // a box still needs something
       $("pop").style.display = "none";
       res({ value: b.value, input: inp ? inp.value.trim() : null });
     });
   });
+}
+
+// ---------------- year, make and model (12/29, Tom: "It just has the year, make, and model") ----------------
+const NOTLISTED = "Not on the list";
+const CAR_MAKES = [["Cars and trucks", ["Acura", "Alfa Romeo", "AMC", "Audi", "Bentley", "BMW", "Buick", "Cadillac", "Chevrolet", "Chrysler", "Dodge", "Fiat", "Ford", "Freightliner", "Genesis", "Geo", "GMC", "Honda", "Hummer", "Hyundai", "Infiniti", "International", "Isuzu", "Jaguar", "Jeep", "Kia", "Land Rover", "Lexus", "Lincoln", "Lucid", "Maserati", "Mazda", "Mercedes-Benz", "Mercury", "Mini", "Mitsubishi", "Nissan", "Oldsmobile", "Plymouth", "Polestar", "Pontiac", "Porsche", "Ram", "Rivian", "Saab", "Saturn", "Scion", "Smart", "Subaru", "Suzuki", "Tesla", "Toyota", "Volkswagen", "Volvo"]],
+  ["Motorcycles", ["Aprilia", "BMW", "Can-Am", "Ducati", "Harley-Davidson", "Honda", "Indian", "Kawasaki", "KTM", "Moto Guzzi", "Royal Enfield", "Suzuki", "Triumph", "Victory", "Yamaha"]],
+  ["Motorhomes", ["Coachmen", "Entegra", "Fleetwood", "Forest River", "Holiday Rambler", "Jayco", "Monaco", "Newmar", "Thor", "Tiffin", "Winnebago"]]];
+const GEAR_KINDS = ["Riding mower", "Zero-turn mower", "Push mower", "Garden tractor", "Farm tractor", "Snowblower", "Snowmobile", "ATV", "Side-by-side", "Golf cart", "Boat motor", "Generator", "Pressure washer", "Chainsaw", "String trimmer", "Leaf blower", "Tiller", "Wood splitter", "Wood chipper", "Excavator", "Loader", "Skid steer"];
+const GEAR_MAKES = ["Ariens", "Bobcat", "Briggs & Stratton", "Can-Am", "Case", "Caterpillar", "Champion", "Craftsman", "Cub Cadet", "DeWalt", "Echo", "EGO", "Exmark", "Generac", "Gravely", "Greenworks", "Honda", "Husqvarna", "John Deere", "Kawasaki", "Kubota", "Mahindra", "Massey Ferguson", "Mercury", "Milwaukee", "New Holland", "Polaris", "Poulan Pro", "Ryobi", "Scag", "Simplicity", "Ski-Doo", "Snapper", "Stihl", "Toro", "Troy-Bilt", "Yamaha", "Yard Machines"];
+const YEARS = () => Array.from({ length: new Date().getFullYear() + 2 - 1920 }, (_, i) => String(new Date().getFullYear() + 1 - i));
+// One box to pick from. "Not on the list" turns it into one you type in. groups: [[name, [choices]]] or [choices]; none = type it in.
+const pickBox = (id, label, groups, value = "", hint = "", first = "Pick one") => {
+  const flat = (groups || []).flatMap(g => Array.isArray(g) ? g[1] : [g]), opt = x => `<option${x === value && !opt.did ? (opt.did = true, " selected") : ""}>${esc(x)}</option>`;
+  return `<label for="${id}">${label}</label>` + (groups ? `<select id="${id}"><option value="">${esc(first)}</option>${value && !flat.includes(value) ? opt(value) : ""}${groups.map(g => Array.isArray(g) ? `<optgroup label="${esc(g[0])}">${g[1].map(opt).join("")}</optgroup>` : opt(g)).join("")}<option value="${NOTLISTED}">${NOTLISTED}</option></select>`
+    : `<input id="${id}" maxlength="40" autocomplete="off" placeholder="${esc(hint)}" value="${esc(value)}">`);
+};
+const boxVal = id => { const v = $(id) ? $(id).value.trim() : ""; return v === NOTLISTED ? "" : v; };
+// Models for that year and make come from the government's free vehicle list. No signal or nothing there: type it in.
+const MODELS = {};
+async function carModels(year, make) {
+  const key = `${year} ${make}`.toLowerCase();
+  if (MODELS[key]) return MODELS[key];
+  try {
+    const at = "https://vpic.nhtsa.dot.gov/api/vehicles/" + (+year > 1995 ? `GetModelsForMakeYear/make/${encodeURIComponent(make)}/modelyear/${year}` : `GetModelsForMake/${encodeURIComponent(make)}`);
+    const got = ((await (await fetch(at + "?format=json", { signal: AbortSignal.timeout(8000) })).json()).Results || []).filter(x => String(x.Make_Name || "").toLowerCase() === make.toLowerCase());
+    const list = [...new Set(got.map(x => String(x.Model_Name || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+    if (list.length) MODELS[key] = list;
+    return list;
+  } catch (e) { return []; }
+}
+// "2020 Acura MDX Sport Hybrid" back into its three boxes
+function splitName(name) {
+  const m = /^((?:19|20)\d\d)\s+(.+)$/.exec(String(name || "").trim()), rest = m ? m[2] : String(name || "").trim();
+  const make = CAR_MAKES.flatMap(g => g[1]).filter(x => (rest.toLowerCase() + " ").startsWith(x.toLowerCase() + " ")).sort((a, b) => b.length - a.length)[0] || "";
+  return { year: m ? m[1] : "", make, model: rest.slice(make.length).trim() };
+}
+// Marks the first box that's still empty and says which one.
+function boxesOk(ids) {
+  const bad = ids.find(([id]) => !boxVal(id)), say = $("boxSay");
+  if (say) say.textContent = bad ? bad[1] : "";
+  if (bad) $(bad[0]).focus();
+  return !bad;
+}
+const onList = (box, id, label, hint) => { // "Not on the list" picked
+  const el = $(id);
+  if (!el || el.value !== NOTLISTED) return false;
+  box.querySelector(`[data-f="${id}"]`).innerHTML = pickBox(id, label, null, "", hint); $(id).focus(); return true;
+};
+async function askYearMakeModel(name, extra) {
+  const was = splitName(name), f = (id, html) => `<div class="ymm" data-f="${id}">${html}</div>`;
+  let turn = 0;
+  const r = await pop({ title: "Your vehicle", body: f("ymYear", pickBox("ymYear", "Year", YEARS(), was.year, "1966")) + f("ymMake", pickBox("ymMake", "Make", CAR_MAKES, was.make, "Make")) + f("ymModel", pickBox("ymModel", "Model", was.model ? [was.model] : [], was.model, "", "Pick the year and make first")) + '<p id="boxSay" role="alert"></p>',
+    ready: box => {
+      const fill = async keep => {
+        const year = boxVal("ymYear"), make = boxVal("ymMake"), spot = box.querySelector('[data-f="ymModel"]'), mine = ++turn;
+        if (!year || !make) return;
+        spot.innerHTML = pickBox("ymModel", "Model", [], keep, "", "One moment…"); $("ymModel").disabled = true;
+        const list = await carModels(year, make);
+        if (mine !== turn || !spot.isConnected) return;
+        spot.innerHTML = list.length ? pickBox("ymModel", "Model", list, keep) : pickBox("ymModel", "Model", null, keep, "Type the model");
+      };
+      box.addEventListener("change", box.ymm = e => {
+        const id = e.target.id;
+        if ($("boxSay")) $("boxSay").textContent = "";
+        if (!$("ymYear") || !["ymYear", "ymMake", "ymModel"].includes(id)) return;
+        if (onList(box, id, { ymYear: "Year", ymMake: "Make", ymModel: "Model" }[id], { ymYear: "1915", ymMake: "Type the make", ymModel: "Type the model" }[id])) return;
+        if (id !== "ymModel") fill(id === "ymYear" ? boxVal("ymModel") : "");
+      });
+      if (was.year && was.make) fill(was.model);
+    },
+    buttons: [{ text: "Next", cls: "gold", value: true, check: () => boxesOk([["ymYear", "Pick the year."], ["ymMake", "Pick the make."], ["ymModel", "Pick the model."]]) }, ...extra, { text: "Cancel", cls: "ghost", value: false }] });
+  const box = $("popBox"); box.removeEventListener("change", box.ymm); turn = -1;
+  return { value: r.value, name: ["ymYear", "ymMake", "ymModel"].map(boxVal).join(" ").trim() };
+}
+async function askGear() {
+  const f = (id, html) => `<div class="ymm" data-f="${id}">${html}</div>`, box = $("popBox"), names = { gKind: ["What is it?", "Type what it is"], gMake: ["Make", "Type the make"], gYear: ["Year (if you know it)", "1998"] };
+  const swap = e => { if ($("boxSay")) $("boxSay").textContent = ""; if (names[e.target.id]) onList(box, e.target.id, ...names[e.target.id]); };
+  const r = await pop({ title: "Your equipment", body: f("gKind", pickBox("gKind", "What is it?", GEAR_KINDS)) + f("gMake", pickBox("gMake", "Make", GEAR_MAKES)) + f("gModel", pickBox("gModel", "Model (if you know it)", null, "", "X350")) + f("gYear", pickBox("gYear", "Year (if you know it)", YEARS(), "", "", "I don't know")) + '<p id="boxSay" role="alert"></p>',
+    ready: () => box.addEventListener("change", swap),
+    buttons: [{ text: "Next", cls: "gold", value: true, check: () => boxesOk([["gKind", "Pick what it is."], ["gMake", "Pick the make."]]) }, { text: "Cancel", cls: "ghost", value: false }] });
+  box.removeEventListener("change", swap);
+  const kind = boxVal("gKind"), low = GEAR_KINDS.includes(kind) && !/^[A-Z]{2}/.test(kind) ? kind.toLowerCase() : kind;
+  return { value: r.value, input: [boxVal("gYear"), boxVal("gMake"), boxVal("gModel"), low].filter(Boolean).join(" ") };
 }
 
 function busy(text) {
@@ -1330,31 +1415,32 @@ const App = {
       if (!what.value) return;
       if (what.value !== "car") return this.editGear(n, { ...v, any: what.value === "any" || what.value === "other", other: what.value === "other" }, other);
     } else if (v.gear) return this.editGear(n, v, other);
-    let vin = v.vin || "", name = v.name || "";
-    const how = await pop({ title: "Vehicle", text: `${v.name ? "" : "Type in the year, make and model, and you're ready to go. "}Or take a picture of the VIN and we'll fill in everything. It's on the driver's door sticker, or the frame by the handlebars on a motorcycle.<br><br>A scanned VIN goes to the U.S. government's free vehicle lookup to get the year, make and model.`,
-      buttons: [...(v.name ? [{ text: "Take a picture of the VIN", cls: "gold", value: "scan" }, { text: "Type it in", cls: "ghost", value: "type" }] : [{ text: "Type it in", cls: "gold", value: "type" }, { text: "Take a picture of the VIN", cls: "navy", value: "scan" }]), ...(v.name && other ? [{ text: "Take this vehicle off", cls: "danger", value: "off" }] : []), { text: "Cancel", cls: "ghost", value: false }] });
+    // 12/29 (Tom): "It should just automatically go to a place where I can pick the year, make, model. Then on the next page, you can ask for a VIN."
+    const a = await askYearMakeModel(v.name || "", v.name && other ? [{ text: "Take this vehicle off", cls: "danger", value: "off" }] : []);
+    if (a.value === "off") return this.dropCar(n);
+    if (!a.value || !a.name) return;
+    let vin = v.vin || "";
+    const how = await pop({ title: v.vin ? "Your VIN" : "Add the VIN?", text: `${v.vin ? bigVin(v.vin) : ""}You only need it for jobs you want <b>verified</b>, like for a warranty or if you might sell it. It's on the driver's door sticker, or the frame by the handlebars on a motorcycle.<br><br>A scanned VIN goes to the U.S. government's free vehicle lookup.`,
+      buttons: [...(v.vin ? [{ text: "Keep this VIN", cls: "gold", value: "skip" }] : []), { text: "Take a picture of the VIN", cls: v.vin ? "navy" : "gold", value: "scan" }, { text: "Type it in", cls: "navy", value: "type" }, ...(v.vin ? [] : [{ text: "Skip the VIN", cls: "ghost", value: "skip" }]), { text: "Cancel", cls: "ghost", value: false }] });
     if (!how.value) return;
-    if (how.value === "off") return this.dropCar(n);
     if (how.value === "scan") {
       while (true) {
         const blob = await Cam.grab("VIN sticker");
         if (!blob) return;
         busy("Reading the VIN…");
-        const got = await readVin(blob), same = v.name && (!v.vin || v.vin === got.vin), found = got.sure ? (same ? v.name : await decodeVin(got.vin)) : "";
+        const got = await readVin(blob), same = v.name && (!v.vin || v.vin === got.vin), found = got.sure ? (same ? a.name : await decodeVin(got.vin)) : "";
         unbusy();
         const r = got.sure
           ? await pop({ title: found ? "Is this it?" : "Is this your VIN?", text: `${found ? `<b style="font-size:21px">${esc(found)}</b>` : "We read it off your picture."}${bigVin(got.vin)}`, buttons: [{ text: "Yes, that's it", cls: "gold", value: "yes" }, { text: "Take the picture again", cls: "ghost", value: "again" }, { text: "Cancel", cls: "ghost", value: "" }] })
-          : await pop({ title: "We couldn't read the VIN", text: got.ran ? "Get close or pinch to zoom until the VIN fills the screen, turn the light on if it's dark, and hold still." : "The reader needs signal the first time.", buttons: [{ text: "Take the picture again", cls: "gold", value: "again" }, { text: "Type it in", cls: "ghost", value: "type" }, { text: "Cancel", cls: "ghost", value: "" }] });
+          : await pop({ title: "We couldn't read the VIN", text: got.ran ? "Get close or pinch to zoom until the VIN fills the screen, turn the light on if it's dark, and hold still." : "The reader needs signal the first time.", buttons: [{ text: "Take the picture again", cls: "gold", value: "again" }, { text: "Type it in", cls: "ghost", value: "type" }, { text: "Skip the VIN", cls: "ghost", value: "skip" }] });
         if (!r.value) return;
         if (r.value === "again") continue;
-        if (r.value === "yes") { vin = got.vin; if (found) return this.saveCar(n, v, other, { name: found, vin }); name = ""; how.read = true; }
+        if (r.value === "yes") return this.saveCar(n, v, other, { name: found || a.name, vin: got.vin });
+        how.value = r.value;
         break;
       }
     }
-    const a = await pop({ title: "Vehicle", text: "Year, make and model", input: { placeholder: "2020 Acura MDX Sport Hybrid", value: name },
-      buttons: [{ text: "Next", cls: "gold", value: true }, { text: "Cancel", cls: "ghost", value: false }] });
-    if (!a.value || !a.input) return;
-    while (!how.read && v.name) { // a new one doesn't get asked: a job that's being verified asks for it
+    while (how.value === "type") {
       const b = await pop({ title: "VIN", text: "17 letters and numbers. It locks every verified job to this vehicle.", input: { placeholder: "VIN", value: vin },
         buttons: [{ text: "Save", cls: "gold", value: true }, { text: "Skip for now", cls: "ghost", value: "skip" }] });
       if (b.value === "skip") { vin = v.vin || ""; break; } // the job asks for it
@@ -1364,7 +1450,7 @@ const App = {
         buttons: [{ text: "Fix it", cls: "gold", value: false }, { text: "It's right, keep it", cls: "ghost", value: true }] });
       if (r.value) break;
     }
-    return this.saveCar(n, v, other, { name: a.input, vin });
+    return this.saveCar(n, v, other, { name: a.name, vin });
   },
   // 12/28 (Tom): "It could have 3 or 4 lawnmowers. How do you know which is which?" Jobs without a VIN or serial number go by the
   // name, so every thing gets its own. Same name as something else = ask, never mix them.
@@ -1415,7 +1501,7 @@ const App = {
     this.pickCar(n);
   },
   async editGear(n, v, other) {
-    const a = await pop({ title: v.name ? "Change the name" : "What is it?", text: v.any ? "Anything you take care of." : "Make and kind, so a buyer knows what it is.", input: { placeholder: v.other ? "Living room air purifier" : v.any ? "My house" : "Craftsman riding mower", value: v.name || "" },
+    const a = !v.name && !v.any ? await askGear() : await pop({ title: v.name ? "Change the name" : "What is it?", text: v.any ? "Anything you take care of." : "Make and kind, so a buyer knows what it is.", input: { placeholder: v.other ? "Living room air purifier" : v.any ? "My house" : "Craftsman riding mower", value: v.name || "" },
       buttons: [{ text: "Next", cls: "gold", value: true }, ...(v.name && other ? [{ text: "Take this off", cls: "danger", value: "off" }] : []), { text: "Cancel", cls: "ghost", value: false }] });
     if (a.value === "off") return this.dropCar(n);
     if (!a.value || !a.input) return;

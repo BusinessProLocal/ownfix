@@ -320,3 +320,9 @@ test("the phone's back button closes what's on top, and only the front screen le
   while (P.on) P.on.onclose();
   assert.deepEqual(did, ["cancel", "back"]); assert.equal($("view").style.display, "none"); assert.equal(made.length, 3); assert.equal(P.on, null);
 });
+test("adding a car or truck goes straight to year, make and model, and the VIN is on the next page (Tom 12/29)", () => {
+  const app = read("app.js"), at = app.indexOf("async editVehicle("), edit = app.slice(at, app.indexOf("async ownName(", at));
+  assert.ok(edit.indexOf("askYearMakeModel(") > 0 && edit.indexOf("askYearMakeModel(") < edit.indexOf('"Add the VIN?"'));
+  assert.match(edit, /"Skip the VIN"/); assert.doesNotMatch(edit, /"Year, make and model"/);
+  assert.match(read("index.html"), /\.ymm select \{[^}]*font-size:16px/, "smaller than 16 zooms the page on an iPhone");
+});
