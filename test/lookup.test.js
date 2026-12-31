@@ -9,7 +9,7 @@ const vin = "1M8GDM9AXKP042788";
 const job = over => ({ title: "Oil change", on: "2026-12-24", ver: 6, startMiles: 98702, endMiles: 98704, startCheck: "verified", endCheck: "verified", vinCheck: "verified", noParts: false, has: { odo_start: 1, vin: 1, before: 2, during: 1, receipt: 1, after: 1, odo_end: 1 }, ...over });
 
 test("a finished job shows its name, day, miles and check marks, with the same grade the app gives", () => {
-  const html = results({ vin, jobs: [job()] }, "2020 Acura MDX");
+  const html = results({ vin, jobs: [job()] }, { car: { year: "2020", make: "Acura", model: "MDX" }, recalls: [] });
   for (const word of ["2020 Acura MDX", vin, "Oil change", "December 24, 2026", "98,702 to 98,704 miles", "GOLD RECORD", "1 finished job,"]) assert.ok(html.includes(word), word);
   assert.ok(!html.includes("(no)"));
   assert.match(results({ vin, jobs: [job({ endCheck: "notverified" })] }), /NOT VERIFIED[\s\S]*Ending miles matched the photo \(no\)/);
@@ -24,7 +24,7 @@ test("the lookup is off until the owner says yes, and privacy says what shows", 
   assert.match(app, /Turn on the VIN lookup\?/);
   assert.match(app, /never see:<\/b> your name, email, address, notes, photos or receipts/);
   assert.match(privacy, /It's off until you turn it on, one vehicle at a time/);
-  for (const f of ["lookup.html", "lookup.js?v=5"]) assert.ok(read("sw.js").includes(`"${f}"`));
+  for (const f of ["lookup.html", "lookup.js?v=6"]) assert.ok(read("sw.js").includes(`"${f}"`));
 });
 
 // ---- share codes (Tom 12/28) ----
@@ -56,4 +56,25 @@ test("the owner sends a link that opens the report with one tap (Tom 12/29)", ()
   assert.match(app, /https:\/\/ownfixapp\.com\/lookup\.html#\$\{code\}/);
   assert.match(page, /og:title" content="See the OwnFix Report"/); assert.match(page, /\.from-link #form/);
   assert.match(js, /classList\.remove\("from-link"\)/, "a code that's turned off brings the box back");
+});
+
+// ---- every VIN has something (Tom 12/31) ----
+const car = { year: "2003", make: "Honda", model: "Accord", trim: "EX-V6", body: "Coupe", engine: "3.0L V6, 240 hp", fuel: "Gasoline", drive: "", trans: "5-speed automatic", built: "Marysville, Ohio, United States", typo: false };
+const recall = { id: "26V365000", on: "2026-06-04", part: "Structure", what: "The rear subframe may corrode.", full: "Honda is recalling. The rear subframe may corrode.", risk: "Crash.", fix: "Free.", parkIt: true, parkOutside: false };
+test("a VIN with no jobs still shows the vehicle and its recalls, and never says whether it's in OwnFix", () => {
+  const html = results({ vin, jobs: [] }, { car, recalls: [recall] });
+  for (const word of ["2003 Honda Accord", vin, "No OwnFix jobs to show", "isn't in OwnFix, or the owner hasn't turned on", "3.0L V6, 240 hp", "Marysville, Ohio", "1 listed for this year and model", "Jun 4, 2026", "The rear subframe may corrode.", "Don't drive it until this is fixed.", "nhtsa.gov/recalls?vymm=" + vin]) assert.ok(html.includes(word), word);
+  assert.ok(!html.includes("<dt>Drive<"), "nothing blank");
+  assert.match(results({ vin, jobs: [job()] }, { car, recalls: [] }), /Oil change[\s\S]*How it was built[\s\S]*None listed for this year and model/);
+});
+test("we never say no recalls when the list didn't answer, and a typo or a strange VIN says so", () => {
+  const down = results({ vin, jobs: [] }, { car, recalls: null });
+  assert.match(down, /can't say if there are any/); assert.doesNotMatch(down, /None listed/);
+  assert.match(results({ vin, jobs: [] }, { car: { ...car, typo: true }, recalls: [] }), /don't add up/);
+  assert.match(results({ vin, jobs: [] }, { car: null, recalls: null }), /We couldn't find this vehicle/);
+  assert.doesNotMatch(results({ vin, jobs: [] }, { car: { ...car, model: "<img src=x>" }, recalls: [{ ...recall, what: "<script>x</script>" }] }), /<img|<script/);
+});
+test("the new words are in Spanish and French", () => {
+  const { es } = require("../lang.js").WORDS, js = read("lookup.js");
+  for (const w of ["No OwnFix jobs to show", "How it was built", "Safety recalls", "The risk", "The fix", "Which vehicles", "Check this exact VIN for free", "{0} listed for this year and model."]) { assert.ok(w in es, w); assert.ok(js.includes(w.replace("{0} ", "")), w); }
 });

@@ -18,11 +18,30 @@
     return `<section class="job"><h2>${esc(row.title)}</h2><p>${esc(day + at)}</p><span class="pill ${grade}">${NAMES[grade] || ""}</span>
       <ul class="ticks">${ticks.map(([t, ok]) => `<li><i aria-hidden="true">${ok ? "&#10003;" : ""}</i><span>${t}${ok ? "" : " (no)"}</span></li>`).join("")}</ul></section>`;
   }
-  function results(out, name) {
-    if (!out.jobs.length) return `<section><h2>Nothing to show for this VIN</h2><p>Either it isn't in OwnFix, or the owner hasn't turned on the lookup.</p><p>Buying it? Ask the seller to send you their OwnFix Report.</p></section>`;
+  // ---- 12/31 (Tom): every VIN has something. Factory details and recalls, free from the U.S. government ----
+  const shortDay = on => new Date(on + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const carTitle = car => [car.year, car.make, car.model].filter(Boolean).join(" ");
+  function factsHtml(facts, vin) {
+    const { car, recalls } = facts;
+    if (!car) return `<section><h2>We couldn't find this vehicle</h2><p>The government's list doesn't have this VIN. Check it for a typo. Very old vehicles and ones built for other countries often aren't on it.</p></section>`;
+    const rows = [["Trim", car.trim], ["Body", car.body], ["Engine", car.engine], ["Fuel", car.fuel], ["Drive", car.drive], ["Transmission", car.trans], ["Built in", car.built]].filter(([, v]) => v);
+    const check = `<a class="check" href="https://www.nhtsa.gov/recalls?vymm=${encodeURIComponent(vin)}" target="_blank" rel="noopener">Check this exact VIN for free</a>`;
+    const one = r => `<details class="recall"><summary><b>${esc(r.part || "Safety recall")}</b>${r.on ? `<span>${esc(shortDay(r.on))}</span>` : ""}<em>${esc(r.what)}</em></summary>
+        ${r.parkIt ? `<p class="stop">Don't drive it until this is fixed.</p>` : ""}${r.parkOutside ? `<p class="stop">Park it outside, away from buildings, until this is fixed.</p>` : ""}
+        ${r.risk ? `<h3>The risk</h3><p>${esc(r.risk)}</p>` : ""}${r.fix ? `<h3>The fix</h3><p>${esc(r.fix)}</p>` : ""}${r.full && r.full !== r.what ? `<h3>Which vehicles</h3><p>${esc(r.full)}</p>` : ""}${r.id ? `<p class="cap">Recall ${esc(r.id)}</p>` : ""}</details>`;
+    return `${car.typo ? `<section><h2>Check the VIN</h2><p>The numbers in this VIN don't add up. One of them may be typed wrong, so this could be the wrong vehicle.</p></section>` : ""}
+      ${rows.length ? `<section><h2>How it was built</h2><dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl></section>` : ""}
+      <section><h2>Safety recalls</h2>${!recalls ? `<p>The recall list isn't answering right now, so we can't say if there are any.</p>${check}`
+        : !recalls.length ? `<p>None listed for this year and model.</p>${check}`
+        : `<p><b>${recalls.length} listed for this year and model.</b></p><p>Not every one covers every vehicle, and some may already be fixed. A recall repair is free at the dealer.</p>${check}${recalls.map(one).join("")}`}</section>
+      <p class="cap">Vehicle details and recalls come from the U.S. government (NHTSA).</p>`;
+  }
+  function results(out, facts) {
+    const about = facts ? factsHtml(facts, out.vin) : "", name = facts && facts.car ? carTitle(facts.car) : "";
+    if (!out.jobs.length) return `${name ? `<section class="car"><h2>${esc(name)}</h2><b>${esc(out.vin)}</b></section>` : ""}${about}<section><h2>${facts ? "No OwnFix jobs to show" : "Nothing to show for this VIN"}</h2><p>Either it isn't in OwnFix, or the owner hasn't turned on the lookup.</p><p>Buying it? Ask the seller to send you their OwnFix Report.</p></section>`;
     return `<section class="car"><h2>${esc(name || "This vehicle")}</h2><b>${esc(out.vin)}</b><p>${out.jobs.length} finished job${out.jobs.length > 1 ? "s" : ""}, done by the owner</p></section>
       ${out.jobs.map(j => jobCard(j, out.vin)).join("")}
-      <section><h2>Good to know</h2><p>The owner did this work and took the photos. OwnFix checks the VIN and miles against them. We don't inspect the vehicle, and there may be other work that isn't here.</p><p>Want to see the photos and receipts? Ask the owner for their OwnFix Report.</p></section>`;
+      <section><h2>Good to know</h2><p>The owner did this work and took the photos. OwnFix checks the VIN and miles against them. We don't inspect the vehicle, and there may be other work that isn't here.</p><p>Want to see the photos and receipts? Ask the owner for their OwnFix Report.</p></section>${about}`;
   }
   // ---- a share code's report ----
   const CALLED = { odo_start: "Starting miles", vin: "VIN photo", before: "Before", oldpart: "Old part", during: "The work", newpart: "New part", video: "Video", receipt: "Receipt", after: "After", odo_end: "Ending miles" };
@@ -58,11 +77,11 @@
       ${jobs.map(j => shareJob(j, code)).join("")}
       <section><h2>Good to know</h2><p>The owner did this work and took the photos and videos with the camera inside the OwnFix app. The app stamps the date and time.${any ? " It checks the VIN and miles against the photos." : ""} We don't inspect anything, and there may be other work that isn't here.</p></section>`;
   }
-  async function carName(vin) {
+  async function getFacts(vin) {
     try {
-      const r = await fetch(`https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/${encodeURIComponent(vin)}?format=json`, { signal: AbortSignal.timeout(6000) }), x = ((await r.json()).Results || [])[0] || {};
-      return [x.ModelYear, String(x.Make || "").toLowerCase().replace(/\b\w/g, c => c.toUpperCase()), x.Model].filter(Boolean).join(" ");
-    } catch (e) { return ""; }
+      const r = await fetch(API + "/facts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ vin }), signal: AbortSignal.timeout(70000) }), x = await r.json();
+      return x.success ? x : null;
+    } catch (e) { return null; }
   }
   if (typeof module !== "undefined" && module.exports) { module.exports = { results, shareReport }; return; }
   const $ = id => document.getElementById(id), say = t => { $("msg").textContent = t; };
@@ -74,10 +93,11 @@
     if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return say(vin.length !== 17 ? `A share code is 8 letters and numbers, and a VIN is 17. You typed ${vin.length}.` : "A VIN never has an I, O or Q. Check for a 1 or a 0.");
     $("vin").value = vin; $("go").disabled = true; say("Looking it up…");
     try {
+      const asked = getFacts(vin);
       const r = await fetch(API + "/lookup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ vin }), signal: AbortSignal.timeout(70000) });
       const out = await r.json();
       if (!out.success) say(out.error);
-      else { const name = out.jobs.length ? await carName(vin) : ""; say(""); $("out").innerHTML = results(out, name); $("out").scrollIntoView({ behavior: "smooth" }); }
+      else { const facts = await asked; say(""); $("out").innerHTML = results(out, facts); $("out").scrollIntoView({ behavior: "smooth" }); }
     } catch (err) { say("Couldn't reach OwnFix. Check your signal and try again."); }
     $("go").disabled = false;
   });
