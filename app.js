@@ -2193,7 +2193,7 @@ ${body}</main></body></html>`;
         ${classic ? area("story", "Its story", "Where it came from, who had it, what you did to it", 4000) + area("original", "What's original", "Original engine and paint") : ""}</div>
       ${up ? "" : `<div class="card"><h2>Pictures for the ad</h2><p class="note">${pics.length ? `You have ${pics.length}. ` : ""}Get all four sides, the inside, the engine, the miles and anything that needs work.</p>
         ${pics.length ? `<div class="ppicks">${pics.map(p => `<div class="salepic"><img src="${this.url(p.blob)}" alt=""><button class="link" onclick="App.dropSalePic('${p.id}')">Take it out</button></div>`).join("")}</div>` : ""}
-        ${pics.length < 30 ? `<button class="btn navy" onclick="App.salePic()">Take pictures</button>` : ""}</div>
+        ${pics.length < 30 ? `<button class="btn navy" onclick="App.pickSalePics()">Pick from my photos</button><button class="btn ghost" onclick="App.salePic()">Take pictures</button>` : ""}</div>
       <div class="card"><h2>Your OwnFix Report</h2><p class="note">${jobs.length} finished job${jobs.length === 1 ? "" : "s"} will be on your for-sale page, with the pictures. Your notes show too, so look them over first. Videos stay on this phone.</p>
         <button class="switch ${sale.receipts ? "on" : ""}" role="switch" aria-checked="${!!sale.receipts}" onclick="App.saleReceipts()"><b>Show receipts</b><span>${sale.receipts ? "On" : "Off"}</span><i></i></button>${sale.receipts ? `<p class="note" style="margin:8px 0 0">Make sure none of them show a card number.</p>` : ""}</div>`}
       <button class="btn gold" onclick="${up ? "App.saveSale()" : "App.makeSale()"}">${up ? "Save the changes" : "Make my package"}</button>`;
@@ -2218,6 +2218,28 @@ ${body}</main></body></html>`;
       const r = await pop({ title: "Got it", text: "Take another one?", buttons: [{ text: "Take another one", cls: "gold", value: true }, { text: "That's all of them", cls: "ghost", value: false }] });
       if (!r.value) break;
     }
+    return this.saleAgain();
+  },
+  // 12/31 (Tom): "It doesn't really matter at that point whether it's a camera or out of the photo array." Only for the ad: a job's photos
+  // still come from the camera and nowhere else. Every one is drawn again, so the place it was taken never goes along with it.
+  pickSalePics() {
+    const pick = document.createElement("input"); pick.type = "file"; pick.accept = "image/*"; pick.multiple = true;
+    pick.onchange = () => pick.files.length && this.addSalePics([...pick.files]);
+    pick.click();
+  },
+  async addSalePics(files) {
+    const sale = this.keepSale(), jobId = "sale-" + sale.id, room = 30 - (await DB.photosFor(jobId)).length, now = Date.now(); let bad = 0;
+    for (const [n, f] of files.slice(0, room).entries()) {
+      busy(`Adding picture ${n + 1} of ${Math.min(files.length, room)}.`);
+      try {
+        const img = await createImageBitmap(f), k = Math.min(1, 1800 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        await DB.put("photos", { id: "sale-" + uid(), jobId, kind: "sale", takenAt: now + n, blob: await new Promise((res, no) => c.toBlob(b => b ? res(b) : no(new Error("picture")), "image/jpeg", 0.85)) });
+      } catch (e) { bad++; }
+    }
+    unbusy();
+    if (bad) await pop({ title: "Some didn't open", text: `${bad} picture${bad === 1 ? "" : "s"} couldn't be added. Try a different one, or take it with the camera.` });
+    if (files.length > room) await pop({ title: "That's 30 pictures", text: "That's the most an ad can hold. Take one out to add another." });
     return this.saleAgain();
   },
   async dropSalePic(id) { await DB.del("photos", id); return this.saleAgain(); },

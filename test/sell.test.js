@@ -49,3 +49,7 @@ test("every site's note is in Spanish and French", () => {
   const { es, fr } = require("../lang.js").WORDS;
   for (const s of S.SITES) for (const w of [es, fr]) assert.ok(s.tip in w, s.tip);
 });
+test("ad pictures can come from the phone's photos, but a job's photos never can (Tom 12/31)", () => {
+  const app = read("app.js"), add = app.slice(app.indexOf("async addSalePics("), app.indexOf("async dropSalePic("));
+  assert.equal(app.split('accept = "image/').length, 2, "one place only"); assert.match(add, /kind: "sale"/); assert.match(add, /drawImage/); assert.doesNotMatch(add, /blob: f\b/, "never the file itself: its location would go along");
+});

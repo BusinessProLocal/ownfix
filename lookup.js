@@ -86,7 +86,7 @@
     const jobs = report.jobs.slice().sort((a, b) => b.closedAt - a.closedAt), any = jobs.some(j => !j.gear);
     return `${report.sale ? saleTop(report, code) : `<section class="car"><h2>OwnFix Report</h2><b class="thing">${esc(report.thing)}</b><p>${jobs.length} finished job${jobs.length === 1 ? "" : "s"}, done by the owner. Shared ${esc(day(report.madeAt))}.</p><button type="button" class="plain" id="print">Print or save it</button></section>`}
       ${jobs.map(j => shareJob(j, code)).join("")}
-      <section><h2>Good to know</h2><p>The owner did this work and took the photos and videos with the camera inside the OwnFix app. The app stamps the date and time.${any ? " It checks the VIN and miles against the photos." : ""} We don't inspect anything, and there may be other work that isn't here.</p>${report.sale ? `<p>The seller wrote the price and the ad. OwnFix isn't part of the sale. See the vehicle and check the title before you pay anybody.</p>` : ""}</section>`;
+      <section><h2>Good to know</h2><p>The owner did this work and took the photos and videos with the camera inside the OwnFix app. The app stamps the date and time.${any ? " It checks the VIN and miles against the photos." : ""} We don't inspect anything, and there may be other work that isn't here.</p>${report.sale ? `<p>The seller wrote the price and the ad, and picked the pictures at the top. OwnFix isn't part of the sale. See the vehicle and check the title before you pay anybody.</p>` : ""}</section>`;
   }
   async function getFacts(vin) {
     try {

@@ -1167,7 +1167,13 @@
       "Text": "Enviar mensaje",
       "The work the owner did": "El trabajo que hizo el dueño",
       "{0} finished job{1}, with the photos and dates.": "{0} trabajo{1} terminado{1}, con las fotos y fechas.",
-      "The seller wrote the price and the ad. OwnFix isn't part of the sale. See the vehicle and check the title before you pay anybody.": "El vendedor escribió el precio y el anuncio. OwnFix no es parte de la venta. Ve el vehículo y revisa el título antes de pagarle a alguien."
+      "The seller wrote the price and the ad, and picked the pictures at the top. OwnFix isn't part of the sale. See the vehicle and check the title before you pay anybody.": "El vendedor escribió el precio y el anuncio, y eligió las fotos de arriba. OwnFix no es parte de la venta. Ve el vehículo y revisa el título antes de pagarle a alguien.",
+      "Pick from my photos": "Elegir de mis fotos",
+      "Adding picture {0} of {1}.": "Agregando la foto {0} de {1}.",
+      "Some didn't open": "Algunas no se abrieron",
+      "{0} picture{1} couldn't be added. Try a different one, or take it with the camera.": "No se pudo agregar {0} foto{1}. Prueba otra, o tómala con la cámara.",
+      "That's 30 pictures": "Ya son 30 fotos",
+      "That's the most an ad can hold. Take one out to add another.": "Es lo máximo que cabe en un anuncio. Quita una para agregar otra."
     },
     fr: {
       "Starting odometer": "Kilométrage de départ",
@@ -2334,7 +2340,13 @@
       "Text": "Texter",
       "The work the owner did": "Le travail fait par le propriétaire",
       "{0} finished job{1}, with the photos and dates.": "{0} intervention{1} terminée{1}, avec les photos et les dates.",
-      "The seller wrote the price and the ad. OwnFix isn't part of the sale. See the vehicle and check the title before you pay anybody.": "Le vendeur a écrit le prix et l'annonce. OwnFix ne participe pas à la vente. Voyez le véhicule et vérifiez le titre avant de payer qui que ce soit."
+      "The seller wrote the price and the ad, and picked the pictures at the top. OwnFix isn't part of the sale. See the vehicle and check the title before you pay anybody.": "Le vendeur a écrit le prix et l'annonce, et a choisi les photos du haut. OwnFix ne participe pas à la vente. Voyez le véhicule et vérifiez le titre avant de payer qui que ce soit.",
+      "Pick from my photos": "Choisir dans mes photos",
+      "Adding picture {0} of {1}.": "Ajout de la photo {0} sur {1}.",
+      "Some didn't open": "Certaines ne se sont pas ouvertes",
+      "{0} picture{1} couldn't be added. Try a different one, or take it with the camera.": "{0} photo{1} n'a pas pu être ajoutée. Essayez-en une autre, ou prenez-la avec l'appareil photo.",
+      "That's 30 pictures": "Ça fait 30 photos",
+      "That's the most an ad can hold. Take one out to add another.": "C'est le maximum pour une annonce. Retirez-en une pour en ajouter une autre."
     }
   };
   if (typeof module !== "undefined" && module.exports) module.exports = WORDS; else root.TWWords = WORDS;
