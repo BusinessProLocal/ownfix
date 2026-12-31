@@ -62,7 +62,13 @@ test("sites light up and turn off, and one button goes through the lit ones (Tom
   assert.match(read("index.html"), /\.site\[aria-pressed=true\] \{[^}]*box-shadow/);
 });
 test("the package opens as five names, and each one drops open when it's tapped (Tom 12/31)", () => {
-  const app = read("app.js"), done = app.slice(app.indexOf("  saleDone() {"), app.indexOf("  async sendSale() {"));
+  const app = read("app.js"), done = app.slice(app.indexOf("  async saleDone("), app.indexOf("  async sendSale() {"));
   assert.deepEqual([...done.matchAll(/<details class="card fold" name="pkg"><summary>([^<]+)/g)].map(m => m[1]), ["1. Your for-sale page", "2. Window sign", "3. Pictures for your ads", "4. Your ads", "5. Bill of sale"]);
   assert.equal(done.split("</details>").length, 6); assert.doesNotMatch(done, /<details[^>]* open/);
+});
+test("number 3 opens the camera or the phone's photos, the camera stays open, and new ones go on the page with the same link (Tom 12/31)", () => {
+  const app = read("app.js"), done = app.slice(app.indexOf("  async saleDone("), app.indexOf("  async sendSale() {")), many = app.slice(app.indexOf("  many(label"), app.indexOf("  // Opens the camera; resolves with how many"));
+  assert.ok(done.indexOf("3. Pictures for your ads") < done.indexOf("this.picsPanel(pics)") && done.indexOf("this.picsPanel(pics)") < done.indexOf("4. Your ads"));
+  assert.match(app, /picsPanel\(pics\) \{[\s\S]{0,500}App\.salePic\(\)[\s\S]{0,120}App\.pickSalePics\(\)/); assert.match(many, /await save\(/); assert.doesNotMatch(many, /review\(/);
+  assert.doesNotMatch(app.slice(app.indexOf("  async sendSalePics() {"), app.indexOf("  // 12/31 (Tom): \"It doesn't really matter")), /shareCode/);
 });

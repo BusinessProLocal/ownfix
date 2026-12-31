@@ -162,6 +162,18 @@
       update(x => { x[field] = mine; });
     }
 
+    async function sendFiles(code, piece, files, numbers, onStep) {
+      for (const [i, f] of files.entries()) {
+        onStep(i, files.length, f.type !== "image/jpeg");
+        for (let part = 0; part * piece < f.blob.size; part++) {
+          const bit = f.blob.slice(part * piece, (part + 1) * piece), hash = await sha256(bit);
+          for (let go = 1; ; go++) { // a dropped signal gets two more tries
+            try { await call(`/shares/${code}/files/${numbers[i]}/${part}?sha256=${hash}`, { method: "POST", raw: bit, type: f.type }); break; }
+            catch (e) { if (go > 2 || !(e.offline || e.status === 422 || e.status >= 500)) throw e; await new Promise(r => setTimeout(r, 1500 * go)); }
+          }
+        }
+      }
+    }
     const api_ = {
       S, state, call,
       on: () => !!state(),
@@ -179,20 +191,19 @@
       async shareCode({ files, onStep = () => {}, ...what }) {
         const { code, piece } = await call("/shares", { method: "POST", body: { ...what, files: files.map(f => ({ ...(f.sale ? { sale: true, takenAt: f.takenAt } : { id: f.id }), type: f.type, size: f.blob.size })) } });
         try {
-          for (const [n, f] of files.entries()) {
-            onStep(n, files.length, f.type !== "image/jpeg");
-            for (let part = 0; part * piece < f.blob.size; part++) {
-              const bit = f.blob.slice(part * piece, (part + 1) * piece), hash = await sha256(bit);
-              for (let go = 1; ; go++) { // a dropped signal gets two more tries
-                try { await call(`/shares/${code}/files/${n}/${part}?sha256=${hash}`, { method: "POST", raw: bit, type: f.type }); break; }
-                catch (e) { if (go > 2 || !(e.offline || e.status === 422 || e.status >= 500)) throw e; await new Promise(r => setTimeout(r, 1500 * go)); }
-              }
-            }
-          }
+          await sendFiles(code, piece, files, files.map((_, n) => n), onStep);
           const out = await call(`/shares/${code}/done`, { method: "POST", body: {} });
           update(x => { x.codes = out.shares; });
           return code;
         } catch (e) { call(`/shares/${code}/off`, { method: "POST", body: {} }).catch(() => {}); throw e; }
+      },
+      // 12/31: pictures added to a for-sale page that's already up. Gives back the number each new one got.
+      async salePics(code, files, keep, onStep = () => {}) {
+        let numbers = [];
+        if (files.length) { const room = await call(`/shares/${code}/pics`, { method: "POST", body: { files: files.map(f => ({ size: f.blob.size, takenAt: f.takenAt })) } }); numbers = room.numbers; await sendFiles(code, room.piece, files, numbers, onStep); }
+        const out = await call(`/shares/${code}/pics/done`, { method: "POST", body: { keep: [...keep, ...numbers] } });
+        update(x => { x.codes = out.shares; });
+        return numbers;
       },
       async endCode(code) { const out = await call(`/shares/${code}/off`, { method: "POST", body: {} }); update(x => { x.codes = out.shares; }); },
       async editSale(code, sale) { const out = await call(`/shares/${code}/sale`, { method: "POST", body: sale }); update(x => { x.codes = out.shares; }); },

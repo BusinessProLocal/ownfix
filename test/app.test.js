@@ -90,7 +90,7 @@ test("the camera zooms with two fingers or - and +, and the photo is what the sc
   const app = read("app.js"), html = read("index.html");
   assert.match(html, /id="zoomOut"[\s\S]*id="zoomTxt"[\s\S]*id="zoomIn"/);
   assert.match(html, /#cam \{ height:100dvh; overflow:hidden; touch-action:none; \}/);
-  assert.equal((app.match(/this\.paint\(/g) || []).length, 3, "photos, videos and the VIN scan all go through the zoom");
+  assert.equal((app.match(/this\.paint\(/g) || []).length, 4, "photos, videos, the VIN scan and the walk-around all go through the zoom");
   assert.match(app, /Date\.now\(\) - this\.pinchedAt < 500/);
 });
 test("a photo can always be taken again until the job is finished (Tom 12/24, stuck after the odometer photo)", () => {

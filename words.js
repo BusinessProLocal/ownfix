@@ -1186,7 +1186,20 @@
       "Open it again": "Abrirlo otra vez",
       "Skip this one": "Saltar este",
       "Stop here": "Parar aquí",
-      "Copy my ad and open it": "Copiar mi anuncio y abrirlo"
+      "Copy my ad and open it": "Copiar mi anuncio y abrirlo",
+      "Walk around it. Take as many as you want.": "Camina alrededor. Toma todas las que quieras.",
+      "That one didn't save. Try again.": "Esa no se guardó. Inténtalo otra vez.",
+      "Not on your page yet": "Todavía no están en tu página",
+      "You need a signal for this.": "Necesitas señal para esto.",
+      "Something went wrong.": "Algo salió mal.",
+      "{0} Your pictures are saved on this phone. Open number 3 and tap": "{0} Tus fotos están guardadas en este teléfono. Abre el número 3 y toca",
+      "to try again.": "para intentarlo otra vez.",
+      "Put them on my page": "Ponerlas en mi página",
+      "Keep at least one": "Deja al menos una",
+      "Your page needs a picture. Add another one first, then take this one out.": "Tu página necesita una foto. Agrega otra primero y luego quita esta.",
+      "Keep at least one picture on your page.": "Deja al menos una foto en tu página.",
+      "That's a lot of changes for one page. Make a new one.": "Son muchos cambios para una página. Haz una nueva.",
+      "Before you start your ads, save these to your phone. One of your report comes with them.": "Antes de empezar tus anuncios, guárdalas en tu teléfono. Viene también una de tu reporte."
     },
     fr: {
       "Starting odometer": "Kilométrage de départ",
@@ -2372,7 +2385,20 @@
       "Open it again": "L'ouvrir encore",
       "Skip this one": "Passer celle-ci",
       "Stop here": "Arrêter ici",
-      "Copy my ad and open it": "Copier mon annonce et l'ouvrir"
+      "Copy my ad and open it": "Copier mon annonce et l'ouvrir",
+      "Walk around it. Take as many as you want.": "Faites-en le tour. Prenez-en autant que vous voulez.",
+      "That one didn't save. Try again.": "Celle-là n'a pas été enregistrée. Réessayez.",
+      "Not on your page yet": "Pas encore sur votre page",
+      "You need a signal for this.": "Il faut du réseau pour ça.",
+      "Something went wrong.": "Un problème est survenu.",
+      "{0} Your pictures are saved on this phone. Open number 3 and tap": "{0} Vos photos sont enregistrées sur ce téléphone. Ouvrez le numéro 3 et touchez",
+      "to try again.": "pour réessayer.",
+      "Put them on my page": "Les mettre sur ma page",
+      "Keep at least one": "Gardez-en au moins une",
+      "Your page needs a picture. Add another one first, then take this one out.": "Votre page a besoin d'une photo. Ajoutez-en une autre d'abord, puis retirez celle-ci.",
+      "Keep at least one picture on your page.": "Gardez au moins une photo sur votre page.",
+      "That's a lot of changes for one page. Make a new one.": "Ça fait beaucoup de changements pour une page. Faites-en une nouvelle.",
+      "Before you start your ads, save these to your phone. One of your report comes with them.": "Avant de commencer vos annonces, enregistrez-les sur votre téléphone. Une image de votre rapport vient avec."
     }
   };
   if (typeof module !== "undefined" && module.exports) module.exports = WORDS; else root.TWWords = WORDS;

@@ -686,6 +686,41 @@ const Cam = {
     });
   },
 
+  // 12/31 (Tom): "Walk around the car, take pictures, and they just go in that folder." The camera stays open. Each one is saved as it's
+  // taken, so closing it or a phone call never loses any.
+  many(label, room, save) {
+    return new Promise(async res => {
+      try { await this.start(); }
+      catch (e) {
+        await pop({ title: "Camera blocked", text: "OwnFix needs the camera. Tap the lock icon by the web address, turn Camera on, then try again." });
+        return res(0);
+      }
+      let taken = 0, saving = false;
+      const say = () => { $("camCount").textContent = taken ? `${taken} taken` : "Walk around it. Take as many as you want."; $("camDone").style.opacity = taken ? "1" : ".4"; };
+      $("camLbl").textContent = label; say(); $("camCancel").style.visibility = "hidden";
+      $("cam").style.display = "flex"; this.watchFocus(true, false);
+      const close = () => {
+        if (saving) return void setTimeout(close, 100);
+        $("cam").style.display = "none"; unzoom(); this.stop(); $("camCancel").style.visibility = "";
+        $("shutter").onclick = $("video").onclick = $("camDone").onclick = $("camCancel").onclick = null;
+        res(taken);
+      };
+      $("shutter").onclick = $("video").onclick = async () => {
+        if (saving || taken >= room) return;
+        saving = true;
+        try {
+          const v = $("video"), c = $("canvas"); c.width = v.videoWidth || 1280; c.height = v.videoHeight || 720;
+          this.paint(c.getContext("2d"), c.width, c.height);
+          const fl = $("flash"); fl.style.opacity = ".8"; setTimeout(() => fl.style.opacity = "0", 120);
+          await save(await new Promise(r => c.toBlob(r, "image/jpeg", 0.9))); taken++; say();
+        } catch (e) { $("camCount").textContent = "That one didn't save. Try again."; }
+        saving = false;
+        if (taken >= room) close();
+      };
+      $("camDone").onclick = $("camCancel").onclick = close;
+    });
+  },
+
   // Opens the camera; resolves with how many photos were taken.
   shoot(job, kind, { min = 1, max = 99 } = {}) {
     return new Promise(async res => {
@@ -2191,14 +2226,18 @@ ${body}</main></body></html>`;
         <p class="note" style="margin:8px 0 0">Anybody with the link or the sign will see this.</p></div>
       <div class="card">${area("about", "What's good about it", "Runs great, new tires, no rust")}${area("fix", "What it needs, if anything", "Small dent in the back bumper")}
         ${classic ? area("story", "Its story", "Where it came from, who had it, what you did to it", 4000) + area("original", "What's original", "Original engine and paint") : ""}</div>
-      ${up ? "" : `<div class="card"><h2>Pictures for the ad</h2><p class="note">${pics.length ? `You have ${pics.length}. ` : ""}Get all four sides, the inside, the engine, the miles and anything that needs work.</p>
-        ${pics.length ? `<div class="ppicks">${pics.map(p => `<div class="salepic"><img src="${this.url(p.blob)}" alt=""><button class="link" onclick="App.dropSalePic('${p.id}')">Take it out</button></div>`).join("")}</div>` : ""}
-        ${pics.length < 30 ? `<button class="btn navy" onclick="App.pickSalePics()">Pick from my photos</button><button class="btn ghost" onclick="App.salePic()">Take pictures</button>` : ""}</div>
+      ${up ? "" : `<div class="card"><h2>Pictures for the ad</h2>${this.picsPanel(pics)}</div>
       <div class="card"><h2>Your OwnFix Report</h2><p class="note">${jobs.length} finished job${jobs.length === 1 ? "" : "s"} will be on your for-sale page, with the pictures. Your notes show too, so look them over first. Videos stay on this phone.</p>
         <button class="switch ${sale.receipts ? "on" : ""}" role="switch" aria-checked="${!!sale.receipts}" onclick="App.saleReceipts()"><b>Show receipts</b><span>${sale.receipts ? "On" : "Off"}</span><i></i></button>${sale.receipts ? `<p class="note" style="margin:8px 0 0">Make sure none of them show a card number.</p>` : ""}</div>`}
       <button class="btn gold" onclick="${up ? "App.saveSale()" : "App.makeSale()"}">${up ? "Save the changes" : "Make my package"}</button>`;
     for (const el of document.querySelectorAll("[data-sale]")) el.oninput = () => this.keepSale();
     this.keepSale(); scrollTo(0, 0);
+  },
+  // the pictures for the ad: the same on the page they fill in and on number 3 of the package
+  picsPanel(pics) {
+    return `<p class="note">${pics.length ? `You have ${pics.length}. ` : ""}Get all four sides, the inside, the engine, the miles and anything that needs work.</p>
+        ${pics.length < 30 ? `<button class="btn gold" onclick="App.salePic()">Take pictures</button><button class="btn navy" onclick="App.pickSalePics()">Pick from my photos</button>` : ""}
+        ${pics.length ? `<div class="ppicks">${pics.map(p => `<div class="salepic"><img src="${this.url(p.blob)}" alt=""><button class="link" onclick="App.dropSalePic('${p.id}')">Take it out</button></div>`).join("")}</div>` : ""}`;
   },
   // saved as they type, so a phone call doesn't lose it
   keepSale() {
@@ -2210,15 +2249,24 @@ ${body}</main></body></html>`;
   async saleReceipts() { const v = vehicle(), sale = this.keepSale(); Sales.set(v, { ...sale, receipts: !sale.receipts }); return this.saleAgain(); },
   async salePic() {
     const v = vehicle(), sale = this.keepSale(), jobId = "sale-" + sale.id;
-    while ((await DB.photosFor(jobId)).length < 30) {
-      const shot = await Cam.grab(v.name, "Pinch to zoom, tap to take it"); if (!shot) break;
-      if (!(await Cam.review({ blob: shot }, "Like how it looks?"))) continue;
-      try { await DB.put("photos", { id: "sale-" + uid(), jobId, kind: "sale", takenAt: Date.now(), blob: await this.buyerCopy({ blob: shot }, false) }); }
-      catch (e) { await pop({ title: "Couldn't save that picture", text: "Try it again." }); continue; }
-      const r = await pop({ title: "Got it", text: "Take another one?", buttons: [{ text: "Take another one", cls: "gold", value: true }, { text: "That's all of them", cls: "ghost", value: false }] });
-      if (!r.value) break;
-    }
-    return this.saleAgain();
+    const taken = await Cam.many(v.name, 30 - (await DB.photosFor(jobId)).length, async shot => DB.put("photos", { id: "sale-" + uid(), jobId, kind: "sale", takenAt: Date.now(), blob: await this.buyerCopy({ blob: shot }, false) }));
+    if (taken) return this.salePicsChanged();
+  },
+  // On the page they fill in, just show them. Once the package is made, they go on the for-sale page too, with the same link.
+  async salePicsChanged() {
+    if (this.screen !== "saledone") return this.saleAgain();
+    await this.sendSalePics(); return this.saleDone(3);
+  },
+  salePicsWait(sale, pics) { const up = sale.up || {}, have = new Set(pics.map(p => p.id)); return pics.some(p => up[p.id] === undefined) || Object.keys(up).some(id => !have.has(id)); },
+  async sendSalePics() {
+    const v = vehicle(), sale = Sales.get(v), pics = await Sales.pics(sale), up = sale.up || {}, add = pics.filter(p => up[p.id] === undefined), keep = pics.filter(p => up[p.id] !== undefined);
+    if (!this.salePicsWait(sale, pics)) return;
+    busy("One second\u2026");
+    try {
+      const numbers = await Sync.salePics(sale.code, add.map(p => ({ type: "image/jpeg", blob: p.blob, takenAt: p.takenAt })), keep.map(p => up[p.id]), (n, all) => busy(`Sending picture ${n + 1} of ${all}. Keep OwnFix open.`));
+      Sales.set(v, { ...Sales.get(v), up: Object.fromEntries([...keep.map(p => [p.id, up[p.id]]), ...add.map((p, i) => [p.id, numbers[i]])]) });
+      unbusy();
+    } catch (e) { unbusy(); await pop({ title: "Not on your page yet", text: `${esc(e.offline ? "You need a signal for this." : e.status ? e.message : "Something went wrong.")} Your pictures are saved on this phone. Open number 3 and tap <b>Put them on my page</b> to try again.` }); }
   },
   // 12/31 (Tom): "It doesn't really matter at that point whether it's a camera or out of the photo array." Only for the ad: a job's photos
   // still come from the camera and nowhere else. Every one is drawn again, so the place it was taken never goes along with it.
@@ -2240,9 +2288,12 @@ ${body}</main></body></html>`;
     unbusy();
     if (bad) await pop({ title: "Some didn't open", text: `${bad} picture${bad === 1 ? "" : "s"} couldn't be added. Try a different one, or take it with the camera.` });
     if (files.length > room) await pop({ title: "That's 30 pictures", text: "That's the most an ad can hold. Take one out to add another." });
-    return this.saleAgain();
+    return this.salePicsChanged();
   },
-  async dropSalePic(id) { await DB.del("photos", id); return this.saleAgain(); },
+  async dropSalePic(id) {
+    if (this.screen === "saledone" && (await Sales.pics(Sales.get(vehicle()))).length < 2) { await pop({ title: "Keep at least one", text: "Your page needs a picture. Add another one first, then take this one out." }); return; }
+    await DB.del("photos", id); return this.salePicsChanged();
+  },
   saleWords(sale) { return Object.fromEntries(["plan", "price", "miles", "town", "contact", "about", "fix", "story", "original"].filter(k => sale[k] != null && sale[k] !== "" && (sale.plan === "classic" || !["story", "original"].includes(k))).map(k => [k, sale[k]])); },
   async makeSale() {
     const v = vehicle(), sale = this.keepSale(), pics = await Sales.pics(sale);
@@ -2262,7 +2313,7 @@ ${body}</main></body></html>`;
       for (const p of pics) files.push({ sale: true, takenAt: p.takenAt, type: "image/jpeg", blob: p.blob });
       for (const j of jobs) for (const p of (await DB.photosFor(j.id)).sort((a, b) => a.takenAt - b.takenAt)) if (p.kind !== "video" && (p.kind !== "receipt" || sale.receipts)) files.push({ id: p.id, type: "image/jpeg", blob: await this.buyerCopy(p, !p.clean) });
       const code = await Sync.shareCode({ jobs: jobs.map(j => j.id), thing: v.name, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, address: false, places: {}, sale: this.saleWords(sale), files, onStep: (n, all) => busy(`Sending picture ${n + 1} of ${all}. Keep OwnFix open.`) });
-      Sales.set(v, { ...Sales.get(v), code, jobIds: jobs.map(j => j.id), shots: files.filter(f => !f.sale).length });
+      Sales.set(v, { ...Sales.get(v), code, jobIds: jobs.map(j => j.id), up: Object.fromEntries(pics.map((p, n) => [p.id, n])), shots: files.filter(f => !f.sale).length });
     } catch (e) { unbusy(); await pop({ title: "That didn't work", text: esc(e.offline ? "You need a signal for this. What you typed is saved." : e.plain || e.status ? e.message : "Close OwnFix, open it again and try once more. What you typed is saved.") }); return; }
     unbusy(); return this.saleDone();
   },
@@ -2277,13 +2328,17 @@ ${body}</main></body></html>`;
   },
   saleLink: code => `https://ownfixapp.com/lookup.html#${code}`,
   // 12/31 (Tom): "Just words on top of each other. When you click on it, then you can explain it." One opens at a time.
-  saleDone() {
-    const v = vehicle(), sale = Sales.get(v), link = this.saleLink(sale.code), sites = S4.sitesFor(sale.plan, v.gear);
+  async saleDone(open) {
+    const v = vehicle(), sale = Sales.get(v), pics = await Sales.pics(sale);
+    if (!sale.up) { sale.up = Object.fromEntries(pics.map((p, n) => [p.id, n])); Sales.set(v, sale); } // made before pictures could change: they went up in this order
+    const link = this.saleLink(sale.code), sites = S4.sitesFor(sale.plan, v.gear);
     this.go("saledone");
     $("main").innerHTML = `<h1 class="head">Your For Sale package</h1><p class="note"><b>${esc(v.name)}</b>, ${S4.money(sale.price)}</p>
       <details class="card fold" name="pkg"><summary>1. Your for-sale page</summary><p class="note">Your pictures, your price and every job. Send it to anybody.</p><button class="btn gold" onclick="App.sendSale()">Send the link</button><a class="btn ghost" href="${link}" target="_blank" rel="noopener">See it</a></details>
       <details class="card fold" name="pkg"><summary>2. Window sign</summary><p class="note">They scan it and your page opens.</p><button class="btn gold" onclick="App.salePaper('sign')">Print the sign</button></details>
-      <details class="card fold" name="pkg"><summary>3. Pictures for your ads</summary><p class="note">Your pictures, and one of your report. Save them before you start your ads.</p><button class="btn gold" onclick="App.salePics()">Save them to my phone</button></details>
+      <details class="card fold" name="pkg"><summary>3. Pictures for your ads</summary>${this.picsPanel(pics)}
+        ${this.salePicsWait(sale, pics) ? `<button class="btn gold" onclick="App.salePicsChanged()">Put them on my page</button>` : ""}
+        <p class="note">Before you start your ads, save these to your phone. One of your report comes with them.</p><button class="btn navy" onclick="App.salePics()">Save them to my phone</button></details>
       <details class="card fold" name="pkg"><summary>4. Your ads</summary><p class="note">Tap where you want to sell it. Tap it again to turn it off.</p>
         <div class="sites">${sites.map(x => `<button class="site" id="site-${x.key}" aria-pressed="false" onclick="App.flipSite('${x.key}')">${x.name}<small></small></button>`).join("")}</div>
         <button class="btn gold" id="postAds" onclick="App.postAds()"></button></details>
@@ -2291,6 +2346,7 @@ ${body}</main></body></html>`;
       <button class="btn navy" onclick="App.saleForm()">Change my price or words</button>
       <button class="btn ghost" onclick="App.sold()">I sold it</button>`;
     this.showSites(); scrollTo(0, 0);
+    if (open) { const f = document.querySelectorAll(".fold")[open - 1]; f.open = true; scrollTo(0, Math.max(0, f.getBoundingClientRect().top + scrollY - 90)); }
   },
   async sendSale() {
     const v = vehicle(), sale = Sales.get(v), link = this.saleLink(sale.code);
