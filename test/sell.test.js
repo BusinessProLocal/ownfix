@@ -79,3 +79,8 @@ test("the breakdown from the VIN is on the for-sale page, the sign and the long 
   const html = builtHtml(mdx, car.vin); assert.match(html, /7-speed dual clutch/); assert.match(html, /doesn't list every option/); assert.equal(builtHtml({ ...mdx, typo: true }, car.vin), "", "a VIN that doesn't add up could be another car");
   assert.match(shareReport({ thing: "x", madeAt: 1, sale: { price: 5, pics: [] }, jobs: [] }, "ABCD2345"), /id="built"/);
 });
+test("the sign opens full screen, with copy, print and save up top (Tom 12/31)", () => {
+  const app = read("app.js"), full = app.slice(app.indexOf("  async viewPaper("), app.indexOf("  closePaper()"));
+  assert.match(app, /2\. Window sign[\s\S]{0,300}viewPaper\('sign'\)">View the sign/); assert.match(full, />Close<[\s\S]*>Copy<[\s\S]*>Print<[\s\S]*>Save</);
+  assert.match(read("index.html"), /\.fullpaper \{ position:absolute; inset:0;/);
+});

@@ -2346,14 +2346,14 @@ ${body}</main></body></html>`;
     this.go("saledone");
     $("main").innerHTML = `<h1 class="head">Your For Sale package</h1><p class="note"><b>${esc(v.name)}</b>, ${S4.money(sale.price)}</p>
       <details class="card fold" name="pkg"><summary>1. Your for-sale page</summary><p class="note">Your pictures, your price and every job. Send it to anybody.</p><button class="btn gold" onclick="App.sendSale()">Send the link</button><a class="btn ghost" href="${link}" target="_blank" rel="noopener">See it</a></details>
-      <details class="card fold" name="pkg"><summary>2. Window sign</summary><p class="note">Your price, ${v.gear ? "how to reach you" : "how it was built"}, and a QR code that opens your page.</p><button class="btn gold" onclick="App.salePaper('sign')">Print the sign</button></details>
+      <details class="card fold" name="pkg"><summary>2. Window sign</summary><p class="note">Your price, ${v.gear ? "how to reach you" : "how it was built"}, and a QR code that opens your page.</p><button class="btn gold" onclick="App.viewPaper('sign')">View the sign</button></details>
       <details class="card fold" name="pkg"><summary>3. Pictures for your ads</summary>${this.picsPanel(pics)}
         ${this.salePicsWait(sale, pics) ? `<button class="btn gold" onclick="App.salePicsChanged()">Put them on my page</button>` : ""}
         <p class="note">Before you start your ads, save these to your phone. One of your report comes with them.</p><button class="btn navy" onclick="App.salePics()">Save them to my phone</button></details>
       <details class="card fold" name="pkg"><summary>4. Your ads</summary><p class="note">Tap where you want to sell it. Tap it again to turn it off.</p>
         <div class="sites">${sites.map(x => `<button class="site" id="site-${x.key}" aria-pressed="false" onclick="App.flipSite('${x.key}')">${x.name}<small></small></button>`).join("")}</div>
         <button class="btn gold" id="postAds" onclick="App.postAds()"></button></details>
-      <details class="card fold" name="pkg"><summary>5. Bill of sale</summary><p class="note">For when somebody says yes. Write in the price, the date and both names.</p><button class="btn gold" onclick="App.salePaper('bill')">Print it</button></details>
+      <details class="card fold" name="pkg"><summary>5. Bill of sale</summary><p class="note">For when somebody says yes. Write in the price, the date and both names.</p><button class="btn gold" onclick="App.viewPaper('bill')">View it</button></details>
       <button class="btn navy" onclick="App.saleForm()">Change my price or words</button>
       <button class="btn ghost" onclick="App.sold()">I sold it</button>`;
     this.showSites(); scrollTo(0, 0);
@@ -2405,21 +2405,40 @@ ${body}</main></body></html>`;
   async saleCard(sale) { return S4.card(document.createElement("canvas"), { car: this.saleCar(), sale, jobs: await this.saleJobs(sale), photos: sale.shots || 0, logo: await this.saleLogo() }); },
   jpegOf: (c, q = 0.92) => new Promise(res => c.toBlob(res, "image/jpeg", q)),
   saveFile(file) { const a = document.createElement("a"); a.href = this.url(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); },
-  async salePaper(what) {
+  // 12/31 (Tom): "You should be able to see the actual window sticker full screen," with copy, print and save up in the corner.
+  paper: null,
+  async viewPaper(what) {
     busy("Putting it together\u2026");
     const v = vehicle(), sale = what === "sign" ? await this.saleSpecs() : Sales.get(v), car = this.saleCar();
-    let file;
     try {
       await Promise.all(["700 100px Oswald", "500 100px Oswald"].map(f => document.fonts.load(f)));
       const c = document.createElement("canvas");
       if (what === "sign") { const qr = window.qrcode(0, "M"); qr.addData(this.saleLink(sale.code)); qr.make(); S4.sign(c, { car, sale, code: sale.code, qr, logo: await this.saleLogo() }); } else S4.bill(c, { car, sale });
-      const b = await this.jpegOf(c), name = `${what === "sign" ? "Window sign" : "Bill of sale"} ${v.name}`.replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 80);
-      file = new File([P.sheet({ w: c.width, h: c.height, jpeg: new Uint8Array(await b.arrayBuffer()) })], name + ".pdf", { type: "application/pdf" });
-    } catch (e) { unbusy(); await pop({ title: "That didn't work", text: "Close OwnFix, open it again and try once more." }); return; }
-    unbusy();
-    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: file.name }); return; } catch (e) { if (e.name === "AbortError") return; } }
-    this.saveFile(file); await pop({ title: "Saved", text: `It's in your <b>Downloads</b>:<br><b>${esc(file.name)}</b>` });
+      const jpeg = await this.jpegOf(c), name = `${what === "sign" ? "Window sign" : "Bill of sale"} ${v.name}`.replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 80);
+      const pdf = new File([P.sheet({ w: c.width, h: c.height, jpeg: new Uint8Array(await jpeg.arrayBuffer()) })], name + ".pdf", { type: "application/pdf" });
+      this.paper = { pdf, png: await new Promise(res => c.toBlob(res, "image/png")) };
+      const el = $("view");
+      el.innerHTML = `<div class="fullpaper"><div class="paperbar"><button onclick="App.closePaper()">Close</button><span></span><button onclick="App.copyPaper()">Copy</button><button onclick="App.printPaper()">Print</button><button onclick="App.savePaper()">Save</button></div>
+        <div class="papersheet"><img src="${this.url(jpeg)}" alt="${what === "sign" ? "Your window sign" : "Your bill of sale"}"></div></div>`;
+      const box = el.querySelector(".papersheet"), img = box.querySelector("img");
+      img.onclick = e => { // tap to blow it up around that spot, tap again to go back
+        const q = img.getBoundingClientRect(), x = (e.clientX - q.left) / q.width, y = (e.clientY - q.top) / q.height;
+        if (box.classList.toggle("big")) { box.scrollLeft = img.offsetWidth * x - box.clientWidth / 2; box.scrollTop = img.offsetHeight * y - box.clientHeight / 2; }
+      };
+      unbusy(); el.style.display = "flex";
+    } catch (e) { unbusy(); await pop({ title: "That didn't work", text: "Close OwnFix, open it again and try once more." }); }
   },
+  closePaper() { $("view").style.display = "none"; this.paper = null; },
+  async copyPaper() {
+    try { await navigator.clipboard.write([new ClipboardItem({ "image/png": this.paper.png })]); await pop({ title: "Picture copied", text: "Hold your finger where you want it, then tap Paste." }); }
+    catch (e) { await pop({ title: "This phone won't copy a picture", text: "Tap Save instead, then add it from your Downloads." }); }
+  },
+  async printPaper() { // the phone's own list, with the printer on it
+    const { pdf } = this.paper;
+    if (navigator.canShare && navigator.canShare({ files: [pdf] })) { try { await navigator.share({ files: [pdf], title: pdf.name }); return; } catch (e) { if (e.name === "AbortError") return; } }
+    this.saveFile(pdf); await pop({ title: "Saved so you can print it", text: `It's in your <b>Downloads</b>. Open it and print it from there:<br><b>${esc(pdf.name)}</b>` });
+  },
+  async savePaper() { const { pdf } = this.paper; this.saveFile(pdf); await pop({ title: "Saved", text: `It's in your <b>Downloads</b>:<br><b>${esc(pdf.name)}</b>` }); },
   async salePics() {
     const v = vehicle(), sale = Sales.get(v), pics = await Sales.pics(sale); busy("Putting it together\u2026");
     try {

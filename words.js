@@ -1203,7 +1203,17 @@
       "Your price, how it was built, and a QR code that opens your page.": "Tu precio, cómo fue fabricado y un código QR que abre tu página.",
       "Your price, how to reach you, and a QR code that opens your page.": "Tu precio, cómo contactarte y un código QR que abre tu página.",
       "Check this VIN for recalls": "Revisar retiros de este VIN",
-      "Read off the VIN by the U.S. government (NHTSA). It doesn't list every option.": "Leído del VIN por el gobierno de EE. UU. (NHTSA). No incluye todas las opciones."
+      "Read off the VIN by the U.S. government (NHTSA). It doesn't list every option.": "Leído del VIN por el gobierno de EE. UU. (NHTSA). No incluye todas las opciones.",
+      "View the sign": "Ver el letrero",
+      "View it": "Verlo",
+      "Copy": "Copiar",
+      "Your window sign": "Tu letrero",
+      "Your bill of sale": "Tu contrato de venta",
+      "Picture copied": "Imagen copiada",
+      "Hold your finger where you want it, then tap Paste.": "Deja el dedo donde la quieras y toca Pegar.",
+      "This phone won't copy a picture": "Este teléfono no copia imágenes",
+      "Tap Save instead, then add it from your Downloads.": "Toca Guardar y agrégala desde tus Descargas.",
+      "Saved so you can print it": "Guardado para que lo imprimas"
     },
     fr: {
       "Starting odometer": "Kilométrage de départ",
@@ -2406,7 +2416,17 @@
       "Your price, how it was built, and a QR code that opens your page.": "Votre prix, sa fabrication et un code QR qui ouvre votre page.",
       "Your price, how to reach you, and a QR code that opens your page.": "Votre prix, comment vous joindre et un code QR qui ouvre votre page.",
       "Check this VIN for recalls": "Vérifier les rappels de ce VIN",
-      "Read off the VIN by the U.S. government (NHTSA). It doesn't list every option.": "Lu à partir du VIN par le gouvernement américain (NHTSA). Toutes les options n'y sont pas."
+      "Read off the VIN by the U.S. government (NHTSA). It doesn't list every option.": "Lu à partir du VIN par le gouvernement américain (NHTSA). Toutes les options n'y sont pas.",
+      "View the sign": "Voir l'affiche",
+      "View it": "Le voir",
+      "Copy": "Copier",
+      "Your window sign": "Votre affiche",
+      "Your bill of sale": "Votre acte de vente",
+      "Picture copied": "Image copiée",
+      "Hold your finger where you want it, then tap Paste.": "Gardez le doigt à l'endroit voulu, puis touchez Coller.",
+      "This phone won't copy a picture": "Ce téléphone ne copie pas les images",
+      "Tap Save instead, then add it from your Downloads.": "Touchez Enregistrer, puis ajoutez-la depuis vos Téléchargements.",
+      "Saved so you can print it": "Enregistré pour l'imprimer"
     }
   };
   if (typeof module !== "undefined" && module.exports) module.exports = WORDS; else root.TWWords = WORDS;
