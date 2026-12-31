@@ -42,7 +42,7 @@ test("the for-sale page has the price, pictures and jobs, and nothing typed can 
 });
 test("nobody sees a price until sales are turned on, and the test version never charges", () => {
   const app = read("app.js");
-  assert.match(app, /on: \(\) => localStorage\.getItem\("tw_try"\) === "1"/); assert.match(app, /Buy\.on\(\) && !v\.any \? `<button class="btn navy" onclick="App\.sell\(\)"/); assert.match(app, /if \(!this\.on\(\)\) return false;/);
+  assert.match(app, /on: \(\) => localStorage\.getItem\("tw_try"\) === "1"/); assert.match(app, /Buy\.on\(\) && \(!v\.any \|\| v\.other\) \? `<button class="btn navy" onclick="App\.sell\(\)">For Sale Package</); assert.match(app, /if \(!this\.on\(\)\) return false;/);
   assert.match(read("privacy.html"), /For-sale pages/);
 });
 test("every site's note is in Spanish and French", () => {
@@ -102,4 +102,18 @@ test("the window sticker lists what the VIN says and what the owner tapped, and 
 });
 test("a sign with no phone number on it says so, with a button right there (Tom 12/31)", () => {
   const app = read("app.js"); assert.match(app, /2\. Window sign<\/summary>\$\{sale\.contact \? "" :[\s\S]{0,160}App\.addPhone\(\)/); assert.match(app, /box\("contact", "Your phone number/);
+});
+test("he can add to or take off anything in every category, and the paper never says the VIN said something he typed (Tom 12/31)", () => {
+  const vin = { specs: [["Engine", "3.0L V6"]], safety: ["Backup camera", "Front airbags"] }, mine = { ...vin, off: ["Backup camera"], built: [["Engine", "3.5L V6"], ["Towing capacity", "5,000 lbs"]], equip: ["Sunroof", "Heated mirrors", "Dash cam", "New tires"], cat: { "Heated mirrors": "Comfort", "Dash cam": "Safety", "New tires": "Other" } };
+  const got = Object.fromEntries(S.stickerSections(mine).map(([t, list, rows]) => [t, rows || list]));
+  assert.deepEqual(got, { "How it's built": mine.built, Safety: ["Front airbags", "Dash cam"], Comfort: ["Sunroof", "Heated mirrors"], Other: ["New tires"] });
+  assert.match(S.madeOf(vin), /^How it's built and safety are read off the VIN/); assert.match(S.madeOf(mine), /The owner changed some of it/); assert.equal(S.madeOf({ equip: ["Sunroof"] }), "Everything on it was listed by the owner."); assert.equal(S.madeOf({}), "");
+  const { builtHtml } = require("../lookup.js"), facts = { engine: "3.0L V6", safety: vin.safety }, html = builtHtml(facts, car.vin, mine);
+  assert.match(html, /5,000 lbs/); assert.doesNotMatch(html, /Backup camera|3\.0L/); assert.match(html, /The seller changed some of it/); assert.match(builtHtml(null, "", mine), /Listed by the seller/); assert.ok(!builtHtml(null, "", { built: [["<b>", "<i>"]] }).includes("<b>"));
+  const app = read("app.js"); assert.match(app, /"name", "built", "off"\]/); for (const k of ["price", "phone", "strip", "miles", "name", "built", "jobs"]) assert.ok(app.includes(`k === "${k}"`), k + " opens something when it's tapped");
+});
+test("Quick is $4.99 for mowers and small stuff, and its ads never mention a report picture (Tom 12/31)", () => {
+  const app = read("app.js"); assert.match(app, /quick: \{ name: "Quick For Sale Package", price: "\$4\.99" \}/); assert.match(app, /v\.gear \? box\("quick"/);
+  const sites = S.sitesFor("quick", true); assert.deepEqual(sites.map(s => s.key), ["post", "marketplace", "craigslist", "offerup"]);
+  for (const s of sites) { assert.doesNotMatch(S.ad(s, { car: { name: "Craftsman mower", gear: true }, sale, jobs, link }), /in the pictures/); assert.doesNotMatch(s.tip, /report picture/); }
 });

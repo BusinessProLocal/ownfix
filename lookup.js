@@ -75,7 +75,7 @@
   function saleTop(report, code) {
     const s = { ...report.sale, contact: C.dashed(report.sale.contact) }, gear = report.jobs.some(j => j.gear && !j.quick), phone = (/(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}/.exec(s.contact || "") || [""])[0], tel = phone.replace(/\D/g, "");
     const more = [["What's good about it", s.about], ["What it needs", s.fix], ["Its story", s.story], ["What's original", s.original], ["Colors", [s.colorOut && `${s.colorOut} outside`, s.colorIn && `${s.colorIn} inside`].filter(Boolean).join(", ")]].filter(([, words]) => words);
-    return `<section class="car sale"><h2>For sale</h2><b class="thing">${esc(report.thing)}</b><strong class="price">$${num(s.price)}</strong>${s.miles != null ? `<p>${num(s.miles)} ${gear ? "hours" : "miles"}</p>` : ""}${s.town ? `<p translate="no">${esc(s.town)}</p>` : ""}
+    return `<section class="car sale"><h2>For sale</h2><b class="thing">${esc(s.name || report.thing)}</b><strong class="price">$${num(s.price)}</strong>${s.miles != null ? `<p>${num(s.miles)} ${gear ? "hours" : "miles"}</p>` : ""}${s.town ? `<p translate="no">${esc(s.town)}</p>` : ""}
       ${s.contact ? `<p class="reach" translate="no">${esc(s.contact)}</p>` : ""}${tel ? `<div class="two"><a class="check" href="tel:${tel}">Call</a><a class="check" href="sms:${tel}">Text</a></div>` : ""}</section>
       ${s.pics.length ? `<section><div class="pics sale">${s.pics.map((n, i) => `<figure><button type="button" class="pic" data-pic="${Number(n)}" aria-label="Picture ${i + 1}, see it bigger"><img src="${fileUrl(code, n)}" alt="Picture ${i + 1}"${i > 3 ? ` loading="lazy"` : ""}></button></figure>`).join("")}</div></section>` : ""}
       ${more.length ? `<section>${more.map(([t, words]) => `<h3>${t}</h3><p class="notes" translate="no">${esc(words)}</p>`).join("")}</section>` : ""}
@@ -91,9 +91,10 @@
       <section><h2>Good to know</h2><p>The owner did this work and took the photos and videos with the camera inside the OwnFix app. The app stamps the date and time.${any ? " It checks the VIN and miles against the photos." : ""} We don't inspect anything, and there may be other work that isn't here.</p>${report.sale ? `<p>The seller wrote the price and the ad, and picked the pictures at the top. OwnFix isn't part of the sale. See the vehicle and check the title before you pay anybody.</p>` : ""}</section>`;
   }
   // 12/31 (Tom): the factory breakdown on a for-sale page, read off the VIN
-  function builtHtml(car, vin) {
-    const rows = C.carRows(car); if (!rows.length || car.typo) return "";
-    return `<section><h2>How it was built</h2><dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl>${(car.safety || []).length ? `<h3>Safety</h3><ul class="has">${car.safety.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}<a class="check" href="https://www.nhtsa.gov/recalls?vymm=${encodeURIComponent(vin)}" target="_blank" rel="noopener">Check this VIN for recalls</a><p class="cap">Read off the VIN by the U.S. government (NHTSA). It doesn't list every option.</p></section>`;
+  function builtHtml(car, vin, sale = {}) { // the owner can change what the VIN said, and then the page says so
+    const ok = car && !car.typo ? car : null, rows = sale.built || C.carRows(ok), off = sale.off || [], safety = ((ok && ok.safety) || []).filter(x => !off.includes(x)), changed = sale.built || off.length;
+    if (!rows.length && !safety.length) return "";
+    return `<section><h2>How it was built</h2>${rows.length ? `<dl>${rows.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl>` : ""}${safety.length ? `<h3>Safety</h3><ul class="has">${safety.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}${vin ? `<a class="check" href="https://www.nhtsa.gov/recalls?vymm=${encodeURIComponent(vin)}" target="_blank" rel="noopener">Check this VIN for recalls</a>` : ""}<p class="cap">${!ok ? "Listed by the seller." : changed ? "Some of this was read off the VIN by the U.S. government (NHTSA). The seller changed some of it." : "Read off the VIN by the U.S. government (NHTSA). It doesn't list every option."}</p></section>`;
   }
   async function getFacts(vin) {
     try {
@@ -127,7 +128,7 @@
       const r = await fetch(API + "/shared", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }), signal: AbortSignal.timeout(70000) });
       const out = await r.json();
       if (!out.success) say(out.error);
-      else { say(""); $("out").innerHTML = shareReport(out.report, code); document.body.classList.add("has-report"); const vin = out.report.sale && (out.report.jobs.find(j => /^[A-HJ-NPR-Z0-9]{17}$/.test(j.vin || "")) || {}).vin; if (vin) getFacts(vin).then(f => { if (f && f.car && $("built")) $("built").innerHTML = builtHtml(f.car, vin); }); if (!document.body.classList.contains("from-link")) $("out").scrollIntoView({ behavior: "smooth" }); }
+      else { say(""); $("out").innerHTML = shareReport(out.report, code); document.body.classList.add("has-report"); const vin = out.report.sale && (out.report.jobs.find(j => /^[A-HJ-NPR-Z0-9]{17}$/.test(j.vin || "")) || {}).vin; const sale = out.report.sale, show = car => { if ($("built")) $("built").innerHTML = builtHtml(car, vin, sale); }; if (sale && sale.built) show(null); if (vin) getFacts(vin).then(f => { if (f && f.car) show(f.car); }); if (!document.body.classList.contains("from-link")) $("out").scrollIntoView({ behavior: "smooth" }); }
     } catch (err) { say("Couldn't reach OwnFix. Check your signal and try again."); }
     $("go").disabled = false;
   }

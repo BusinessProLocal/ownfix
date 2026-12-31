@@ -18,7 +18,8 @@
   const num = n => Number(n).toLocaleString("en-US"), money = n => "$" + num(n);
   const meter = j => j.endMiles != null ? j.endMiles : j.startMiles; // equipment only has the one reading
   const day = t => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-  const sitesFor = (plan, gear) => SITES.filter(s => (plan === "classic" || s.plan === "everyday") && !(gear && s.car));
+  // Quick (12/31, Tom: "Who's gonna want to pay for a freaking little sign for their lawnmower?") has no report picture, so nothing in it talks about one
+  const sitesFor = (plan, gear) => SITES.filter(s => (plan === "classic" || s.plan === "everyday") && !(gear && s.car)).map(s => plan !== "quick" || s.link === "yes" ? s : { ...s, link: "words", tip: "Add your pictures, then post it." });
   const and = list => list.length < 2 ? list.join("") : list.slice(0, -1).join(", ") + " and " + list[list.length - 1];
   const dot = s => { s = String(s || "").trim(); return !s || /[.!?]$/.test(s) ? s : s + "."; };
   // the same job done five times is one line in a short ad
@@ -27,6 +28,9 @@
     for (const j of jobs) seen.set(j.title, (seen.get(j.title) || 0) + 1);
     return [...seen].map(([t, n]) => { const low = (/^[A-Z][a-z]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t).replace(/, (.*)$/, " ($1)"); return n > 1 ? `${low} (${n} times)` : low; });
   }
+  // what goes on the paper: the VIN's own words until the owner changes them
+  const builtOf = sale => sale.built || sale.specs || [];
+  const safetyOf = sale => (sale.safety || []).filter(x => !(sale.off || []).includes(x));
   const at = (sale, gear) => sale.miles == null ? "" : `${num(sale.miles)} ${gear ? "hours" : "miles"}`;
   function title(car, sale) { return [car.name, at(sale, car.gear), money(sale.price)].filter(Boolean).join(", "); }
   function ad(site, { car, sale, jobs, link }) {
@@ -36,7 +40,7 @@
     if (sale.about) out.push(dot(sale.about));
     if (site.size === "story" && sale.original) out.push("What's original: " + dot(sale.original));
     if (sale.fix) out.push("What it needs: " + dot(sale.fix));
-    if (site.size !== "short" && (sale.specs || []).length) out.push(sale.specs.map(([a, b]) => `${a}: ${b}`).join("\n"));
+    if (site.size !== "short" && builtOf(sale).length) out.push(builtOf(sale).map(([a, b]) => `${a}: ${b}`).join("\n"));
     if (site.size !== "short" && (sale.equip || []).length) out.push("It has: " + dot(sale.equip.map(x => !LISTED.has(x) || /^(Bluetooth|Apple|Android|[A-Z]{2})/.test(x) ? x : x.charAt(0).toLowerCase() + x.slice(1)).join(", ")));
     if (site.size === "short") out.push(`I did the work myself and kept a record of it: ${more ? few.join(", ") + ` and ${more} more` : and(few)}.`);
     else out.push("I did the work myself and kept a record of it:\n" + list.slice(0, 25).map(j => `- ${j.title}, ${day(j.closedAt)}${meter(j) != null ? `, ${num(meter(j))} ${car.gear ? "hours" : "miles"}` : ""}`).join("\n") + (list.length > 25 ? `\n- and ${list.length - 25} more` : ""));
@@ -86,16 +90,18 @@
   function sign(c, { car, sale, code, qr, logo }) {
     c.width = 1700; c.height = 2200; const g = c.getContext("2d"), mid = 850, room = 1460; blank(g, 1700, 2200); g.textAlign = "center";
     g.strokeStyle = INK; g.lineWidth = 10; g.strokeRect(50, 50, 1600, 2100);
+    const spots = [], spot = (k, from, to) => { spots.push({ k, x: 100, y: from, w: 1500, h: to - from }); return to; };
     let y = big(g, "FOR SALE", { x: mid, y: 70, room, size: 330, color: RED });
-    y = big(g, car.name, { x: mid, y: y - 10, room, size: 120, max: 2 });
-    y = big(g, money(sale.price), { x: mid, y, room, size: 210 });
-    if (at(sale, car.gear)) y = big(g, at(sale, car.gear), { x: mid, y, room, size: 80, weight: 500 });
-    if (sale.contact) y = reach(g, sale.contact, { x: mid, y: y + 5, room, size: 100 });
-    const specs = sale.specs || [];
+    y = spot("name", y, big(g, car.name, { x: mid, y: y - 10, room, size: 120, max: 2 }));
+    y = spot("price", y, big(g, money(sale.price), { x: mid, y, room, size: 210 }));
+    if (at(sale, car.gear)) y = spot("miles", y, big(g, at(sale, car.gear), { x: mid, y, room, size: 80, weight: 500 }));
+    if (sale.contact) y = spot("phone", y, reach(g, sale.contact, { x: mid, y: y + 5, room, size: 100 }));
+    const specs = builtOf(sale);
     if (specs.length) { // like the sticker on a new one: the breakdown on the left, the code on the right
       const size = Math.min(600, 1950 - y - 190), step = Math.min(92, size / specs.length); y += 14;
       g.textAlign = "left";
       specs.forEach(([label, value], i) => { const at = y + i * step; big(g, label, { x: 120, y: at, room: 220, size: 34, font: "Arial", weight: 400, color: DIM }); big(g, value, { x: 350, y: at - 4, room: 570, size: 42, font: "Arial", least: 20 }); g.fillStyle = "#c3cde0"; if (i < specs.length - 1) g.fillRect(120, at + step - 18, 800, 2); });
+      spots.push({ k: "built", x: 100, y, w: 840, h: step * specs.length });
       g.textAlign = "center"; qrOn(g, qr, 1580 - size, y - 4, size); y += size - 10;
       y = big(g, "Scan to see every job I did on it", { x: mid, y: y + 10, room, size: 72 });
     } else {
@@ -104,7 +110,7 @@
     }
     big(g, `Or go to ownfixapp.com/lookup.html and type ${code.slice(0, 4)}-${code.slice(4)}`, { x: mid, y, room, size: 42, font: "Arial", weight: 400, color: DIM });
     logoOn(g, logo, mid, 2015, 330);
-    return c;
+    return { spots };
   }
   // 12/31 (Tom): "It should look like a real window sticker that you'd get when you first buy a car." The owner taps what it has.
   const EQUIPMENT = [
@@ -112,13 +118,20 @@
     ["Comfort", ["Air conditioning", "Dual-zone climate", "Cruise control", "Leather seats", "Heated seats", "Cooled seats", "Heated steering wheel", "Memory seat", "Third-row seats", "Sunroof"]],
     ["Sound and tech", ["Bluetooth", "Apple CarPlay", "Android Auto", "Navigation", "Premium sound", "USB ports", "Wireless charging", "Rear screens"]],
     ["Outside", ["Alloy wheels", "Fog lights", "LED headlights", "Roof rack", "Running boards", "Tow package", "Bed liner", "Bed cover"]]];
-  const LISTED = new Set(EQUIPMENT.flatMap(([, list]) => list));
+  const LISTED = new Set(EQUIPMENT.flatMap(([, list]) => list)), GROUPS = ["Safety", ...EQUIPMENT.map(([t]) => t), "Other"];
   function stickerSections(sale) {
-    const has = sale.equip || [], own = has.filter(x => !LISTED.has(x));
-    return [["How it's built", null, sale.specs || []], ["Safety", sale.safety || []], ...EQUIPMENT.map(([t, list]) => [t, list.filter(x => has.includes(x))]), ["Other", own]].filter(([, list, rows]) => (rows || list).length);
+    const has = sale.equip || [], cat = sale.cat || {}, own = t => has.filter(x => !LISTED.has(x) && (GROUPS.includes(cat[x]) ? cat[x] : "Other") === t);
+    return [["How it's built", null, builtOf(sale)], ["Safety", [...safetyOf(sale), ...own("Safety")]], ...EQUIPMENT.map(([t, list]) => [t, [...list.filter(x => has.includes(x)), ...own(t)]]), ["Other", own("Other")]].filter(([, list, rows]) => (rows || list).length);
+  }
+  // where the words came from. It never says the government read something the owner typed.
+  function madeOf(sale) {
+    const vin = (sale.specs || []).length || (sale.safety || []).length, changed = sale.built || (sale.off || []).length, more = (sale.equip || []).length || sale.built;
+    if (!vin) return more ? "Everything on it was listed by the owner." : "";
+    if (changed) return "Some of this was read off the VIN by the U.S. government (NHTSA). The owner changed some of it and listed the rest.";
+    return `How it's built${(sale.safety || []).length ? " and safety are" : " is"} read off the VIN by the U.S. government (NHTSA).${more ? " The owner listed the rest." : ""}`;
   }
   function sticker(c, { car, sale, jobs, code, qr, logo }) {
-    c.width = 1700; c.height = 2200; const g = c.getContext("2d"), L = 60, R = 1640, SIDE = 1110; blank(g, 1700, 2200);
+    c.width = 1700; c.height = 2200; const g = c.getContext("2d"), L = 60, R = 1640, SIDE = 1110, spots = [{ k: "name", x: 40, y: 10, w: 1220, h: 280 }, { k: "strip", x: 40, y: 322, w: 1620, h: 90 }]; blank(g, 1700, 2200);
     g.fillStyle = INK; g.fillRect(0, 0, 1700, 300); g.fillStyle = RED; g.fillRect(0, 300, 1700, 14);
     g.textAlign = "left"; big(g, car.name, { x: L, y: car.name.length > 22 ? 22 : 70, room: 1180, size: 100, max: 2, color: "#fff" });
     g.fillStyle = "#fff"; g.fillRect(1290, 60, 350, 180); logoOn(g, logo, 1465, 96, 300);
@@ -129,7 +142,7 @@
     const flow = (size, draw) => {
       const y = [top, top], one = size * 1.42, head = size * 1.9;
       for (const [title, list, rows] of parts) {
-        const n = y[0] <= y[1] ? 0 : 1, x = L + n * (wide + gap); g.font = `400 ${size}px Arial`;
+        const n = y[0] <= y[1] ? 0 : 1, x = L + n * (wide + gap), from = y[n]; g.font = `400 ${size}px Arial`;
         const items = rows ? rows.map(([a, b]) => { g.font = `700 ${size}px Arial`; return { a, l: lines(g, b, wide - 10) }; }) : list.map(t => ({ l: lines(g, t, wide - size * 1.2) }));
         if (draw) { g.fillStyle = INK; g.fillRect(x, y[n], wide, head - size * 0.3); g.fillStyle = "#fff"; g.font = `700 ${Math.round(size * 1.05)}px Oswald, Arial`; g.fillText(title, x + 14, y[n] + size * 1.14); }
         y[n] += head + size * 0.1;
@@ -138,6 +151,7 @@
           for (const [i, l] of it.l.entries()) { if (draw) { if (!rows && !i) { g.fillStyle = RED; g.fillRect(x + 6, y[n] + size * 0.45, size * 0.36, size * 0.36); } g.font = `${rows ? 700 : 400} ${size}px Arial`; g.fillStyle = INK; g.fillText(l, x + (rows ? 4 : size * 1.1), y[n] + size); } y[n] += rows ? size * 1.2 : one; }
           if (rows) y[n] += size * 0.2;
         }
+        if (draw) spots.push({ k: rows ? "built" : "cat:" + title, x: x - 6, y: from - 6, w: wide + 12, h: y[n] - from + 12 });
         y[n] += size * 0.9;
       }
       return Math.max(...y);
@@ -146,18 +160,20 @@
     // the right side: price, how to reach them, the work, and the code
     const w = R - SIDE, mid = SIDE + w / 2; g.strokeStyle = INK; g.lineWidth = 6; g.strokeRect(SIDE, top, w, low - top); g.textAlign = "center";
     let y = big(g, "Asking price", { x: mid, y: top + 18, room: w - 60, size: 44, weight: 500, color: DIM }); y = big(g, money(sale.price), { x: mid, y: y - 6, room: w - 60, size: 128, color: RED });
-    if (sale.contact) y = reach(g, sale.contact, { x: mid, y: y + 4, room: w - 50, size: 62 });
-    const qrSize = 440, qrTop = low - qrSize - 132, list = jobs.slice().sort((a, b) => b.closedAt - a.closedAt); y += 22;
+    spots.push({ k: "price", x: SIDE, y: top, w, h: y - top }); const callAt = y;
+    if (sale.contact) y = reach(g, sale.contact, { x: mid, y: y + 4, room: w - 50, size: 62 }); else y += 80; // room for the Add my phone number button, which doesn't print
+    spots.push({ k: "phone", x: SIDE + 10, y: callAt, w: w - 20, h: y - callAt, ...(sale.contact ? {} : { add: "Add my phone number" }) });
+    const workAt = y + 22, qrSize = 440, qrTop = low - qrSize - 132, list = jobs.slice().sort((a, b) => b.closedAt - a.closedAt); y += 22;
     g.fillStyle = INK; g.fillRect(SIDE, y, w, 66); big(g, "Work the owner did", { x: mid, y: y + 4, room: w - 40, size: 44, color: "#fff" }); y += 84;
     const fits = Math.max(0, Math.floor((qrTop - y - 50) / 84)), show = list.slice(0, fits);
     for (const j of show) { g.textAlign = "left"; big(g, j.title, { x: SIDE + 24, y, room: w - 48, size: 31, font: "Arial", least: 18 }); big(g, `${day(j.closedAt)}${meter(j) != null ? `, ${num(meter(j))} miles` : ""}`, { x: SIDE + 24, y: y + 37, room: w - 48, size: 25, font: "Arial", weight: 400, color: DIM }); y += 84; }
     g.textAlign = "center"; if (list.length > show.length) big(g, `and ${list.length - show.length} more on the full report`, { x: mid, y: y - 2, room: w - 40, size: 29, font: "Arial", weight: 400, color: DIM });
+    spots.push({ k: "jobs", x: SIDE, y: workAt, w, h: qrTop - workAt - 10 });
     qrOn(g, qr, mid - qrSize / 2, qrTop, qrSize); y = big(g, "Scan for pictures and every job", { x: mid, y: qrTop + qrSize + 6, room: w - 40, size: 42 });
     big(g, `ownfixapp.com/lookup.html, code ${code.slice(0, 4)}-${code.slice(4)}`, { x: mid, y: y + 2, room: w - 40, size: 26, font: "Arial", weight: 400, color: DIM, least: 16 });
     g.font = "400 25px Arial"; g.fillStyle = DIM; y = 2075;
-    const from = [(sale.specs || []).length || (sale.safety || []).length ? `How it's built${(sale.safety || []).length ? " and safety are" : " is"} read off the VIN by the U.S. government (NHTSA).` : "", (sale.equip || []).length ? "The owner listed the rest." : ""].filter(Boolean).join(" ");
-    for (const l of lines(g, `Made by the owner with OwnFix. This is not the original factory sticker. ${from}`, R - L)) { g.fillText(l, 850, y); y += 34; }
-    return c;
+    for (const l of lines(g, `Made by the owner with OwnFix. This is not the original factory sticker. ${madeOf(sale)}`, R - L)) { g.fillText(l, 850, y); y += 34; }
+    return { spots };
   }
   // goes in with the car pictures on sites that don't take links, so there's no web address and no QR code on it
   function card(c, { car, sale, jobs, photos, logo }) {
@@ -195,6 +211,6 @@
     for (const l of lines(g, `Make two copies, one each.${car.gear ? "" : " The title gets signed over too, and most newer vehicles need the miles written on it."} Some states have their own form, so check with yours. This is a simple form, not legal advice.`, R - L)) { g.fillText(l, L, y); y += 38; }
     return c;
   }
-  const api = { SITES, sitesFor, ad, title, named, money, sign, sticker, stickerSections, EQUIPMENT, card, bill };
+  const api = { SITES, sitesFor, ad, title, named, money, sign, sticker, stickerSections, builtOf, madeOf, EQUIPMENT, GROUPS, card, bill };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.TWSell = api;
 })(typeof self !== "undefined" ? self : this);
