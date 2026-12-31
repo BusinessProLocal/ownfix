@@ -209,8 +209,10 @@
   .site.has { min-height:52px; font-size:15px; padding:6px; }
   .fullpaper { position:absolute; inset:0; display:flex; flex-direction:column; background:#1b2436; } .paperbar { flex:none; display:flex; align-items:center; gap:8px; padding:calc(8px + env(safe-area-inset-top)) 8px 8px; background:var(--navy); } .paperbar span { flex:1; }
   .paperbar button { min-height:44px; padding:0 13px; border:1.5px solid #fff; border-radius:9px; background:transparent; color:#fff; font:700 16px Arial,sans-serif; } .paperbar span ~ button { background:#fff; color:var(--text); }
-  .papersheet { flex:1; min-height:0; width:100%; display:flex; overflow:auto; padding:6px; touch-action:pan-x pan-y; } .paperin { position:relative; flex:none; margin:auto; aspect-ratio:1700 / 2200; } #view .papersheet img { display:block; width:100%; max-width:none; max-height:none; border:0; border-radius:0; background:#fff; }
-  .spot { position:absolute; margin:0; padding:0; border:0; border-radius:4px; background:transparent; } .spot:active { background:rgba(0,87,255,.22); } .spot.add { display:grid; place-items:center; border:2px dashed #0057ff; background:#eaf1ff; color:#0057ff; container-type:inline-size; } .spot.add b { font:700 9cqw/1 Arial,sans-serif; }
+  .papersheet { flex:1; min-height:0; width:100%; display:flex; overflow:auto; padding:6px; touch-action:pan-x pan-y; } .paperin { position:relative; flex:none; margin:auto; aspect-ratio:1700 / 2200; container-type:inline-size; background:#fff; } .paperin canvas { display:block; width:100%; height:100%; } #view .papersheet img { display:block; width:100%; max-width:none; max-height:none; border:0; border-radius:0; background:#fff; }
+  .spot { position:absolute; margin:0; padding:0; border:0; border-radius:4px; background:transparent; } .spot:active { background:rgba(0,87,255,.22); } 
+  .ln { position:absolute; margin:0; padding:0 .15em; min-width:0; min-height:0; border:0; border-radius:3px; background:transparent; color:transparent; caret-color:#0057ff; font:700 1cqw/1.1 Arial,sans-serif; text-align:left; -webkit-appearance:none; appearance:none; }
+  .ln::placeholder { color:#0057ff; opacity:1; } .ln:focus, .ln.held { background:#fff; color:var(--text); } .ln:focus { outline:2px solid #0057ff; background:#eaf1ff; z-index:2; } .ln:focus::placeholder { opacity:.45; } .paperzoom button:disabled { opacity:.45; }
   .paperhint { flex:none; width:100%; margin:0; padding:9px 12px; background:#eaf1ff; color:var(--text); font-size:15px; font-weight:700; text-align:center; } .fullpaper { width:100%; }
   .paperzoom { flex:none; display:flex; justify-content:center; gap:10px; padding:8px 8px calc(8px + env(safe-area-inset-bottom)); background:var(--navy); } .paperzoom button { min-width:56px; min-height:46px; border:0; border-radius:9px; background:#fff; color:var(--text); font:700 26px/1 Arial,sans-serif; } .paperzoom .wide { padding:0 18px; font-size:16px; }
   .addown { display:flex; gap:8px; } .addown input { flex:1; min-width:0; margin:0; } .addown .btn { flex:none; width:84px; margin:0; } .sites:empty { display:none; }
@@ -254,9 +256,9 @@
 <script src="sync.js?v=22"></script>
 <script src="package.js?v=4"></script>
 <script src="qr.js?v=1"></script>
-<script src="sell.js?v=6"></script>
-<script src="words.js?v=14"></script>
+<script src="sell.js?v=7"></script>
+<script src="words.js?v=15"></script>
 <script src="lang.js?v=1"></script>
-<script src="app.js?v=62"></script>
+<script src="app.js?v=63"></script>
 </body>
 </html>

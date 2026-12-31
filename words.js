@@ -1333,7 +1333,18 @@
       "What does it have?": "¿Qué tiene?",
       "Put back what the VIN says": "Volver a lo que dice el VIN",
       "Some of this was read off the VIN by the U.S. government (NHTSA). The seller changed some of it.": "Parte de esto se leyó del VIN por el gobierno de EE. UU. (NHTSA). El vendedor cambió algo.",
-      "{0} picture is in your phone's": "{0} foto está en las"
+      "{0} picture is in your phone's": "{0} foto está en las",
+      "Tap any line and type on it.": "Toca cualquier línea y escribe encima.",
+      "+ Add a line": "+ Agregar línea",
+      "+ Miles": "+ Millas",
+      "+ Outside color": "+ Color exterior",
+      "+ Inside color": "+ Color interior",
+      "Undo": "Deshacer",
+      "It needs a price.": "Necesita un precio.",
+      "Saved on this phone. Your page needs a signal.": "Guardado en este teléfono. Tu página necesita señal.",
+      "Saved on this phone, but not on your page yet.": "Guardado en este teléfono, pero aún no en tu página.",
+      "The VIN stays the way it is": "El VIN se queda como está",
+      "A buyer can check it, and it's in your photos.": "El comprador puede revisarlo, y sale en tus fotos."
     },
     fr: {
       "Starting odometer": "Kilométrage de départ",
@@ -2666,7 +2677,18 @@
       "What does it have?": "Qu'est-ce qu'il a ?",
       "Put back what the VIN says": "Remettre ce que dit le VIN",
       "Some of this was read off the VIN by the U.S. government (NHTSA). The seller changed some of it.": "Une partie vient du VIN, lu par le gouvernement américain (NHTSA). Le vendeur en a changé.",
-      "{0} picture is in your phone's": "{0} photo est dans les"
+      "{0} picture is in your phone's": "{0} photo est dans les",
+      "Tap any line and type on it.": "Touchez une ligne et écrivez dessus.",
+      "+ Add a line": "+ Ajouter une ligne",
+      "+ Miles": "+ Milles",
+      "+ Outside color": "+ Couleur extérieure",
+      "+ Inside color": "+ Couleur intérieure",
+      "Undo": "Annuler",
+      "It needs a price.": "Il faut un prix.",
+      "Saved on this phone. Your page needs a signal.": "Enregistré sur ce téléphone. Votre page a besoin de réseau.",
+      "Saved on this phone, but not on your page yet.": "Enregistré sur ce téléphone, mais pas encore sur votre page.",
+      "The VIN stays the way it is": "Le VIN reste tel quel",
+      "A buyer can check it, and it's in your photos.": "L'acheteur peut le vérifier, et il est sur vos photos."
     }
   };
   if (typeof module !== "undefined" && module.exports) module.exports = WORDS; else root.TWWords = WORDS;

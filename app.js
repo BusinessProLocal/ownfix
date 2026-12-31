@@ -2457,34 +2457,119 @@ ${body}</main></body></html>`;
   saveFile(file) { const a = document.createElement("a"); a.href = this.url(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); },
   // 12/31 (Tom): "You should be able to see the actual window sticker full screen," with copy, print and save up in the corner.
   paper: null,
-  async viewPaper(what, keep) { // keep = how far in they were, so a change doesn't lose their spot
-    if (!keep) busy("Putting it together\u2026");
-    const v = vehicle(), sale = what !== "bill" ? await this.saleSpecs() : Sales.get(v), car = this.saleCar();
+  async viewPaper(what) {
+    busy("Putting it together\u2026");
+    const v = vehicle(), sale = what !== "bill" ? await this.saleSpecs() : Sales.get(v);
     try {
       await Promise.all(["700 100px Oswald", "500 100px Oswald"].map(f => document.fonts.load(f)));
-      const c = document.createElement("canvas"); let spots = [];
-      if (what === "bill") S4.bill(c, { car, sale });
-      else { const qr = window.qrcode(0, "M"); qr.addData(this.saleLink(sale.code)); qr.make(); spots = S4[what](c, { car, sale, jobs: await this.saleJobs(sale), code: sale.code, qr, logo: await this.saleLogo() }).spots; }
-      const jpeg = await this.jpegOf(c), name = `${{ sign: "For sale sign", sticker: "Window sticker", bill: "Bill of sale" }[what]} ${v.name}`.replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 80);
-      const pdf = new File([P.sheet({ w: c.width, h: c.height, jpeg: new Uint8Array(await jpeg.arrayBuffer()) })], name + ".pdf", { type: "application/pdf" });
-      this.paper = { what, z: 1, pdf, png: await new Promise(res => c.toBlob(res, "image/png")) };
-      const el = $("view"), pct = (n, of) => (n / of * 100).toFixed(2) + "%";
+      const qr = window.qrcode(0, "M"); if (sale.code) { qr.addData(this.saleLink(sale.code)); qr.make(); }
+      this.paper = { what, v, z: 1, qr, jobs: await this.saleJobs(sale), logo: await this.saleLogo(), undo: [], name: `${{ sign: "For sale sign", sticker: "Window sticker", bill: "Bill of sale" }[what]} ${v.name}`.replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 80) };
+      const el = $("view");
       el.innerHTML = `<div class="fullpaper"><div class="paperbar"><button onclick="App.closePaper()">Close</button><span></span><button onclick="App.copyPaper()">Copy</button><button onclick="App.printPaper()">Print</button><button onclick="App.savePaper()">Save</button></div>
-        ${spots.length ? `<p class="paperhint">Tap anything on it to change it.</p>` : ""}
-        <div class="papersheet"><div class="paperin"><img src="${this.url(jpeg)}" alt="${{ sign: "Your window sign", sticker: "Your window sticker", bill: "Your bill of sale" }[what]}">${spots.map(s => `<button class="spot${s.add ? " add" : ""}" style="left:${pct(s.x, c.width)};top:${pct(s.y, c.height)};width:${pct(s.w, c.width)};height:${pct(s.h, c.height)}" aria-label="Change this" onclick="App.editSpot('${s.k}')">${s.add ? `<b>${s.add}</b>` : ""}</button>`).join("")}</div></div>
-        <div class="paperzoom"><button onclick="App.zoomPaper(App.paper.z / 1.5)" aria-label="Zoom out">&minus;</button><button onclick="App.zoomPaper(App.paper.z * 1.5)" aria-label="Zoom in">+</button>${what === "sticker" ? `<button class="wide" onclick="App.editSpot('cat:')">Add something</button>` : ""}</div></div>`;
-      unbusy(); el.style.display = "flex";
-      this.pinch(el.querySelector(".papersheet")); this.zoomPaper(keep ? keep.z : 1);
-      if (keep) { const box = el.querySelector(".papersheet"); box.scrollLeft = keep.x; box.scrollTop = keep.y; }
-    } catch (e) { unbusy(); await pop({ title: "That didn't work", text: "Close OwnFix, open it again and try once more." }); }
+        ${what === "bill" ? "" : `<p class="paperhint" id="paperSay" role="status">Tap any line and type on it.</p>`}
+        <div class="papersheet"><div class="paperin"></div></div>
+        <div class="paperzoom"><button onclick="App.zoomPaper(App.paper.z / 1.5)" aria-label="Zoom out">&minus;</button><button onclick="App.zoomPaper(App.paper.z * 1.5)" aria-label="Zoom in">+</button>${what === "bill" ? "" : `<button class="wide" id="paperUndo" onclick="App.undoPaper()" disabled>Undo</button>`}${what === "sticker" ? `<button class="wide" onclick="App.paperList()">Add something</button>` : ""}</div></div>`;
+      unbusy(); el.style.display = "flex"; this.drawPaper();
+      const box = el.querySelector(".papersheet"); this.paper.fit = Math.min(box.clientWidth - 12, (box.clientHeight - 12) * 1700 / 2200);
+      this.pinch(box); this.zoomPaper(1);
+    } catch (e) { unbusy(); this.paper = null; $("view").style.display = "none"; await pop({ title: "That didn't work", text: "Close OwnFix, open it again and try once more." }); }
   },
-  closePaper() { $("view").style.display = "none"; this.paper = null; if (this.paperChanged) { this.paperChanged = false; if (this.screen === "saledone") this.saleDone(2); } },
+  // 12/31 (Tom): "It opens a pop-up and not a click on and edit... It should be like in the lead cards." Every line is a box to type in, laid
+  // right over the words. Leave the line and it saves. Clear it and it's gone. The boxes are only on the screen, never on the paper.
+  drawPaper() {
+    const p = this.paper, sale = Sales.get(p.v), car = this.saleCar(), c = document.createElement("canvas"), pct = (n, of) => (n / of * 100).toFixed(3) + "%";
+    const spots = p.what === "bill" ? (S4.bill(c, { car, sale }), []) : S4[p.what](c, { car, sale, jobs: p.jobs, code: sale.code, qr: p.qr, logo: p.logo }).spots, sheet = document.querySelector(".paperin");
+    p.canvas = c; p.dirty = false; p.off = sale.off || [];
+    p.rows = [...S4.builtOf(sale).map(x => [...x]), p.half || ["", ""]]; p.items = Object.fromEntries(S4.stickerSections(sale).filter(x => x[1]).map(([t, list]) => [t, [...list, ""].map(x => ({ was: x, now: x }))]));
+    c.setAttribute("role", "img"); c.setAttribute("aria-label", { sign: "Your window sign", sticker: "Your window sticker", bill: "Your bill of sale" }[p.what]);
+    sheet.innerHTML = ""; sheet.append(c);
+    for (const s of spots) {
+      const el = document.createElement(s.btn ? "button" : "input"); el.style.cssText = `left:${pct(s.x, c.width)};top:${pct(s.y, c.height)};width:${pct(s.w, c.width)};height:${pct(s.h, c.height)}`; el.className = s.btn ? "spot" : "ln";
+      if (s.btn) { el.setAttribute("aria-label", s.btn === "vin" ? "VIN" : "Work the owner did"); el.onclick = () => this.lockedSpot(s.btn); }
+      else {
+        el.dataset.ln = s.id; el.value = s.id.startsWith("b:") && p.half && s.id.startsWith(`b:${p.rows.length - 1}:`) ? p.half[Number(s.id.slice(-1))] : s.v; el.placeholder = s.v ? "" : s.hint || ""; el.maxLength = { phone: 120, name: 80, colorOut: 40, colorIn: 40 }[s.id] || (/^b:\d+:1$/.test(s.id) ? 100 : /^b/.test(s.id) ? 40 : 60);
+        el.setAttribute("aria-label", "Change this"); el.setAttribute("enterkeyhint", "done"); el.autocomplete = "off"; if (s.id === "price" || s.id === "miles") el.inputMode = "numeric"; if (s.align) el.style.textAlign = s.align;
+        const fit = () => { const size = Math.min(s.size, s.w / Math.max(1, (el.value || el.placeholder).length) / (el.value ? 0.56 : 0.64)); el.style.fontSize = (Math.max(12, size) / 17).toFixed(3) + "cqw"; }; fit();
+        el.oninput = fit; el.onfocus = () => this.lineIn(el, s); el.onblur = e => this.lineOut(el, e.relatedTarget);
+        el.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); this.lineEnter(el); } };
+      }
+      sheet.append(el);
+    }
+    const undo = $("paperUndo"); if (undo) undo.disabled = !p.undo.length;
+  },
+  // big enough to read, and above the keyboard
+  lineIn(el, s) {
+    const box = document.querySelector(".papersheet"), px = s.size * this.paper.fit * this.paper.z / 1700; el.dataset.was = el.value;
+    if (px < 17) this.zoomPaper(Math.min(18 * 1700 / s.size, (box.clientWidth - 24) * 1700 / s.w) / this.paper.fit);
+    this.lineShow(el); if (s.id === "price" || s.id === "miles") el.select();
+  },
+  lineShow(el) { const box = document.querySelector(".papersheet"), b = box.getBoundingClientRect(), r = el.getBoundingClientRect(); box.scrollLeft += r.left + r.width / 2 - b.left - b.width / 2; box.scrollTop += r.top + r.height / 2 - b.top - b.height / 2; },
+  lineOut(el, to) {
+    const p = this.paper; if (!p || !el.isConnected) return;
+    if (el.value !== el.dataset.was) { this.keepLine(el); el.classList.add("held"); }
+    if (!(to && to.dataset && to.dataset.ln)) setTimeout(() => this.paper === p && p.dirty && !this.onLine() && this.drawPaper(), 0); // going to another line: draw it when they're done
+  },
+  onLine() { const el = document.activeElement; return el && el.dataset && el.dataset.ln ? el : null; },
+  lineEnter(el) {
+    const id = el.dataset.ln, p = this.paper, [kind, where, n] = id.split(":"), find = x => [...document.querySelectorAll("[data-ln]")].find(e => e.dataset.ln === x);
+    if (kind === "b" && n === "0" && el.value.trim() && !p.rows[where][1]) return find(`b:${where}:1`).focus(); // named it, now what it has
+    const adding = (kind === "c" && Number(n) === p.items[where].length - 1 || kind === "b" && Number(where) === p.rows.length - 1) && el.value.trim();
+    if (!adding) return el.blur();
+    if (el.value !== el.dataset.was) this.keepLine(el);
+    el.dataset.was = el.value; this.drawPaper(); // added one: go right to the next empty line, with the keyboard still up
+    const next = find(kind === "c" ? `c:${where}:${(p.items[where] || [""]).length - 1}` : `b:${p.rows.length - 1}:0`); if (next) next.focus();
+  },
+  keepLine(el) {
+    const p = this.paper, sale = Sales.get(p.v), id = el.dataset.ln, words = el.value.replace(/\s+/g, " ").trim(), [kind, where, n] = id.split(":"), num = Number(words.replace(/\.\d*$/, "").replace(/\D/g, "")) || null; let next = {};
+    if (id === "price") { if (!num) { el.value = el.dataset.was; return this.paperSay("It needs a price."); } next = { price: num }; }
+    else if (id === "miles") next = { miles: num };
+    else if (id === "phone") next = { contact: C.dashed(words) };
+    else if (id === "name") next = { name: words === p.v.name ? "" : words };
+    else if (id === "colorOut" || id === "colorIn") next = { [id]: words };
+    else if (kind === "b") {
+      p.rows[where][n] = words; const last = p.rows[p.rows.length - 1]; p.half = Number(where) === p.rows.length - 1 && Boolean(last[0]) !== Boolean(last[1]) ? last : null; // half a new line isn't one yet
+      const built = p.rows.filter(([a, b]) => a && b); next = { built: JSON.stringify(built) === JSON.stringify(sale.specs || []) ? undefined : built };
+      if (p.half) { p.dirty = true; return; }
+    } else if (kind === "c") {
+      p.items[where][n].now = words; const vin = sale.safety || [], off = new Set(p.off), equip = [], cat = {}, same = (list, x) => [...list].find(y => y.toLowerCase() === x.toLowerCase());
+      for (const [t, list] of Object.entries(p.items)) for (const x of list) {
+        if (x.was && x.was !== x.now && t === "Safety" && vin.includes(x.was)) off.add(x.was);
+        if (!x.now || (x.was === x.now && t === "Safety" && vin.includes(x.was))) continue;
+        const back = same(vin, x.now); if (back) { off.delete(back); continue; }
+        const word = same(S4.LISTED, x.now) || x.now; if (!same(equip, word)) { equip.push(word); cat[word] = t; }
+      }
+      next = { equip, cat, off: [...off] };
+    }
+    p.undo.push(sale); if (p.undo.length > 30) p.undo.shift(); this.keepPaper({ ...sale, ...next });
+  },
+  keepPaper(sale) { Sales.set(this.paper.v, sale); this.paper.dirty = true; this.paper.changed = true; const undo = $("paperUndo"); if (undo) undo.disabled = !this.paper.undo.length; this.sendPaper(); },
+  undoPaper() { const p = this.paper, was = p.undo.pop(); if (!was) return; p.half = null; this.keepPaper(was); this.drawPaper(); },
+  paperSay(words) { const el = $("paperSay"); if (el) el.textContent = words; },
+  // their page changes too. One at a time, and always the newest.
+  async sendPaper() {
+    const p = this.paper; p.unsent = true; if (p.sending) return; p.sending = true; this.paperSay("Saving\u2026");
+    while (p.unsent) {
+      p.unsent = false; const sale = Sales.get(p.v);
+      try { await Sync.editSale(sale.code, this.saleWords(sale)); } catch (e) { p.sending = false; p.unsent = true; if (this.paper === p) this.paperSay(e.offline ? "Saved on this phone. Your page needs a signal." : "Saved on this phone, but not on your page yet."); return; }
+    }
+    p.sending = false; if (this.paper === p) this.paperSay("Saved");
+  },
+  lockedSpot(k) { return pop(k === "vin" ? { title: "The VIN stays the way it is", text: "A buyer can check it, and it's in your photos." } : { title: "Work the owner did", text: "This comes from your finished jobs, with the photos to prove it. That's why it can't be changed here." }); },
+  // a line they're still on counts too
+  settlePaper() { const el = this.onLine(); if (el) el.blur(); if (this.paper.dirty) this.drawPaper(); },
+  async paperList() { const what = this.paper.what; await this.closePaper(true); this.fromPaper = what; return this.equip(); },
+  async closePaper(stay) {
+    const p = this.paper; if (!p) return; const el = this.onLine(); if (el) el.blur();
+    this.paper = null; $("view").style.display = "none";
+    if (p.unsent && !p.sending) await this.pushSale();
+    if (p.changed && !stay && this.screen === "saledone") await this.saleDone(2);
+  },
   // bigger or smaller, around the middle of the screen or the spot between two fingers
   zoomPaper(z, px, py) {
     const box = document.querySelector(".papersheet"), sheet = box && box.querySelector(".paperin"); if (!sheet) return;
     z = Math.max(1, Math.min(5, z)); if (px == null) { px = box.clientWidth / 2; py = box.clientHeight / 2; }
     const was = sheet.getBoundingClientRect(), view = box.getBoundingClientRect(), fx = was.width ? (view.left + px - was.left) / was.width : 0.5, fy = was.height ? (view.top + py - was.top) / was.height : 0.5;
-    sheet.style.width = Math.floor(Math.min(box.clientWidth - 12, (box.clientHeight - 12) * 1700 / 2200) * z) + "px"; this.paper.z = z;
+    sheet.style.width = Math.floor(this.paper.fit * z) + "px"; this.paper.z = z;
     const now = sheet.getBoundingClientRect(); box.scrollLeft += now.left + now.width * fx - view.left - px; box.scrollTop += now.top + now.height * fy - view.top - py;
   },
   pinch(box) {
@@ -2496,44 +2581,24 @@ ${body}</main></body></html>`;
     }, { passive: false });
     box.addEventListener("touchend", e => { if (e.touches.length < 2) from = null; });
   },
-  // 12/31 (Tom): "You should be able to click on the actual window sticker, change things. Zoom in, click on it, change whatever you want."
-  async editSpot(k) {
-    const v = vehicle(), sale = Sales.get(v), what = this.paper.what, box = document.querySelector(".papersheet"), keep = { z: this.paper.z, x: box.scrollLeft, y: box.scrollTop };
-    if (k.startsWith("cat:")) { this.paperChanged = false; this.closePaper(); this.fromPaper = what; return this.equip(k.slice(4)); }
-    if (k === "jobs") return void await pop({ title: "Work the owner did", text: "This comes from your finished jobs, with the photos to prove it. That's why it can't be changed here." });
-    const row = (id, label, value, more = "") => `<label for="${id}" class="placel">${label}</label><input id="${id}" value="${esc(value == null ? "" : value)}" ${more}>`, val = id => $(id) ? $(id).value.replace(/\s+/g, " ").trim() : "", number = id => { const n = val(id).replace(/\.\d*$/, "").replace(/\D/g, ""); return n ? Number(n) : null; };
-    const ask = (title, text, body, focus, more = []) => pop({ title, text, body, ready: () => focus && $(focus).focus(), buttons: [{ text: "Save", cls: "gold", value: "save" }, ...more, { text: "Cancel", cls: "ghost", value: "" }] });
-    let next, r;
-    if (k === "price" || k === "phone") {
-      r = await ask("Price and phone number", "", row("sp-price", "Your price", sale.price, 'inputmode="numeric" maxlength="12"') + row("sp-phone", "Your phone number", sale.contact, 'maxlength="120" placeholder="207-555-0100"'), "sp-" + k); if (!r.value) return;
-      if (!number("sp-price")) return void await pop({ title: "Add your price", text: "Buyers skip an ad with no price on it." });
-      next = { price: number("sp-price"), contact: C.dashed(val("sp-phone")) };
-    } else if (k === "strip" || k === "miles") {
-      r = await ask(v.gear ? "Hours" : "Miles and colors", v.gear || !v.vin ? "" : "The VIN stays the way it is, so a buyer can check it.", row("sp-miles", v.gear ? "Hours on it" : "Miles on it", sale.miles, 'inputmode="numeric" maxlength="12"') + (v.gear ? "" : row("sp-out", "Outside color", sale.colorOut, 'maxlength="40"') + row("sp-in", "Inside color", sale.colorIn, 'maxlength="40"')), "sp-miles"); if (!r.value) return;
-      next = { miles: number("sp-miles"), ...(v.gear ? {} : { colorOut: val("sp-out"), colorIn: val("sp-in") }) };
-    } else if (k === "name") {
-      r = await ask("The name on it", "", row("sp-name", "Year, make, model and trim", this.saleCar().name, 'maxlength="80"'), "sp-name"); if (!r.value) return;
-      next = { name: val("sp-name") === v.name ? "" : val("sp-name") };
-    } else if (k === "built") {
-      const rows = S4.builtOf(sale), usual = ["Trim", "Body", "Engine", "Fuel", "Drive", "Transmission", "Built in"], names = [...usual, ...rows.map(x => x[0]).filter(x => !usual.includes(x))], have = Object.fromEntries(rows);
-      r = await ask("How it's built", "Leave a box empty to take it off.", names.map((t, n) => row("sp-b" + n, esc(t), have[t], 'maxlength="100"')).join("") + `<h3 style="margin:18px 0 0">Add one</h3>` + row("sp-t", "What is it?", "", 'maxlength="40" placeholder="Towing capacity"') + row("sp-v", "What does it have?", "", 'maxlength="100" placeholder="5,000 lbs"'), "", sale.built && (sale.specs || []).length ? [{ text: "Put back what the VIN says", cls: "navy", value: "vin" }] : []); if (!r.value) return;
-      const built = names.map((t, n) => [t, val("sp-b" + n)]).concat([[val("sp-t"), val("sp-v")]]).filter(([a, b]) => a && b);
-      next = { built: r.value === "vin" || JSON.stringify(built) === JSON.stringify(sale.specs || []) ? undefined : built };
-    } else return;
-    Sales.set(v, { ...Sales.get(v), ...next });
-    await this.pushSale(); await this.viewPaper(what, keep); // the package page behind it catches up when they close it
-    this.paperChanged = true;
+  // the keyboard covers the bottom of the screen, so the paper gets the part that's left
+  fitPaper() {
+    const full = document.querySelector(".fullpaper"), vv = window.visualViewport; if (!this.paper || !full || !vv) return;
+    if (vv.scale > 1.01) return; const up = innerHeight - vv.height > 120; full.style.bottom = up ? "auto" : ""; full.style.height = up ? vv.height + "px" : ""; full.style.top = up ? vv.offsetTop + "px" : "";
+    const el = this.onLine(); if (el) this.lineShow(el);
   },
+  async paperPdf() { this.settlePaper(); const { canvas: c, name } = this.paper, jpeg = await this.jpegOf(c); return new File([P.sheet({ w: c.width, h: c.height, jpeg: new Uint8Array(await jpeg.arrayBuffer()) })], name + ".pdf", { type: "application/pdf" }); },
   async copyPaper() {
-    try { await navigator.clipboard.write([new ClipboardItem({ "image/png": this.paper.png })]); await pop({ title: "Picture copied", text: "Hold your finger where you want it, then tap Paste." }); }
+    this.settlePaper(); const c = this.paper.canvas;
+    try { await navigator.clipboard.write([new ClipboardItem({ "image/png": new Promise(res => c.toBlob(res, "image/png")) })]); await pop({ title: "Picture copied", text: "Hold your finger where you want it, then tap Paste." }); }
     catch (e) { await pop({ title: "This phone won't copy a picture", text: "Tap Save instead, then add it from your Downloads." }); }
   },
   async printPaper() { // the phone's own list, with the printer on it
-    const { pdf } = this.paper;
+    const pdf = await this.paperPdf();
     if (navigator.canShare && navigator.canShare({ files: [pdf] })) { try { await navigator.share({ files: [pdf], title: pdf.name }); return; } catch (e) { if (e.name === "AbortError") return; } }
     this.saveFile(pdf); await pop({ title: "Saved so you can print it", text: `It's in your <b>Downloads</b>. Open it and print it from there:<br><b>${esc(pdf.name)}</b>` });
   },
-  async savePaper() { const { pdf } = this.paper; this.saveFile(pdf); await pop({ title: "Saved", text: `It's in your <b>Downloads</b>:<br><b>${esc(pdf.name)}</b>` }); },
+  async savePaper() { const pdf = await this.paperPdf(); this.saveFile(pdf); await pop({ title: "Saved", text: `It's in your <b>Downloads</b>:<br><b>${esc(pdf.name)}</b>` }); },
   async salePics() {
     const v = vehicle(), sale = Sales.get(v), pics = await Sales.pics(sale); busy("Putting it together\u2026");
     try {
@@ -2776,7 +2841,7 @@ ${body}</main></body></html>`;
   try { await DB.open(); } catch (e) { $("main").innerHTML = `<p>Storage is blocked on this browser. Turn off private/incognito mode.</p>`; return; }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   PhoneBack.start();
-  Buy.fromLink();
+  Buy.fromLink(); if (window.visualViewport) for (const e of ["resize", "scroll"]) visualViewport.addEventListener(e, () => App.fitPaper());
   App.home();
   Sync.check();
   addEventListener("online", () => { Sync.check(); Sync.soon(500); });

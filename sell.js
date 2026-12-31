@@ -87,21 +87,23 @@
   }
   const blank = (g, w, h) => { g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.textBaseline = "alphabetic"; };
   const logoOn = (g, logo, mid, y, w) => { if (logo) g.drawImage(logo, mid - w / 2, y, w, w * logo.height / logo.width); };
+  const builtSpots = (spots, i, a, b, one, two, size) => spots.push({ id: `b:${i}:0`, v: a, size: a ? size * 0.8 : size, hint: a ? "" : "+ Add a line", ...one }, { id: `b:${i}:1`, v: b, size, hint: a ? "" : "What it has", ...two });
   function sign(c, { car, sale, code, qr, logo }) {
     c.width = 1700; c.height = 2200; const g = c.getContext("2d"), mid = 850, room = 1460; blank(g, 1700, 2200); g.textAlign = "center";
     g.strokeStyle = INK; g.lineWidth = 10; g.strokeRect(50, 50, 1600, 2100);
-    const spots = [], spot = (k, from, to) => { spots.push({ k, x: 100, y: from, w: 1500, h: to - from }); return to; };
+    // every line he can type on: where it is, how big, and what it says now. The app lays a box over each one.
+    const spots = [], line = (id, v, from, to, more) => { spots.push({ id, v, x: 120, y: from, w: 1460, h: to - from, size: (to - from) * 0.75, align: "center", ...more }); return to; };
     let y = big(g, "FOR SALE", { x: mid, y: 70, room, size: 330, color: RED });
-    y = spot("name", y, big(g, car.name, { x: mid, y: y - 10, room, size: 120, max: 2 }));
-    y = spot("price", y, big(g, money(sale.price), { x: mid, y, room, size: 210 }));
-    if (at(sale, car.gear)) y = spot("miles", y, big(g, at(sale, car.gear), { x: mid, y, room, size: 80, weight: 500 }));
-    if (sale.contact) y = spot("phone", y, reach(g, sale.contact, { x: mid, y: y + 5, room, size: 100 }));
+    y = line("name", car.name, y, big(g, car.name, { x: mid, y: y - 10, room, size: 120, max: 2 }), { size: 110 });
+    y = line("price", money(sale.price), y, big(g, money(sale.price), { x: mid, y, room, size: 210 }), { size: 180 });
+    if (at(sale, car.gear)) y = line("miles", num(sale.miles), y, big(g, at(sale, car.gear), { x: mid, y, room, size: 80, weight: 500 }));
+    y = line("phone", sale.contact || "", y, sale.contact ? reach(g, sale.contact, { x: mid, y: y + 5, room, size: 100 }) : y + 120, { size: 80, hint: "Add my phone number" });
     const specs = builtOf(sale);
     if (specs.length) { // like the sticker on a new one: the breakdown on the left, the code on the right
-      const size = Math.min(600, 1950 - y - 190), step = Math.min(92, size / specs.length); y += 14;
+      const size = Math.min(600, 1950 - y - 190), step = Math.min(92, size / (specs.length + 1)); y += 14; // one empty row, for adding a line
       g.textAlign = "left";
-      specs.forEach(([label, value], i) => { const at = y + i * step; big(g, label, { x: 120, y: at, room: 220, size: 34, font: "Arial", weight: 400, color: DIM }); big(g, value, { x: 350, y: at - 4, room: 570, size: 42, font: "Arial", least: 20 }); g.fillStyle = "#c3cde0"; if (i < specs.length - 1) g.fillRect(120, at + step - 18, 800, 2); });
-      spots.push({ k: "built", x: 100, y, w: 840, h: step * specs.length });
+      specs.forEach(([label, value], i) => { const at = y + i * step; big(g, label, { x: 120, y: at, room: 220, size: 34, font: "Arial", weight: 400, color: DIM }); big(g, value, { x: 350, y: at - 4, room: 570, size: 42, font: "Arial", least: 20 }); g.fillStyle = "#c3cde0"; if (i < specs.length - 1) g.fillRect(120, at + step - 18, 800, 2); builtSpots(spots, i, label, value, { x: 120, y: at - 6, w: 222, h: step - 8 }, { x: 350, y: at - 6, w: 580, h: step - 8 }, 38); });
+      builtSpots(spots, specs.length, "", "", { x: 120, y: y + specs.length * step - 6, w: 400, h: step - 8 }, { x: 530, y: y + specs.length * step - 6, w: 400, h: step - 8 }, 38);
       g.textAlign = "center"; qrOn(g, qr, 1580 - size, y - 4, size); y += size - 10;
       y = big(g, "Scan to see every job I did on it", { x: mid, y: y + 10, room, size: 72 });
     } else {
@@ -131,28 +133,37 @@
     return `How it's built${(sale.safety || []).length ? " and safety are" : " is"} read off the VIN by the U.S. government (NHTSA).${more ? " The owner listed the rest." : ""}`;
   }
   function sticker(c, { car, sale, jobs, code, qr, logo }) {
-    c.width = 1700; c.height = 2200; const g = c.getContext("2d"), L = 60, R = 1640, SIDE = 1110, spots = [{ k: "name", x: 40, y: 10, w: 1220, h: 280 }, { k: "strip", x: 40, y: 322, w: 1620, h: 90 }]; blank(g, 1700, 2200);
+    c.width = 1700; c.height = 2200; const g = c.getContext("2d"), L = 60, R = 1640, SIDE = 1110, spots = [{ id: "name", v: car.name, x: 50, y: 40, w: 1210, h: 220, size: 90 }]; blank(g, 1700, 2200);
     g.fillStyle = INK; g.fillRect(0, 0, 1700, 300); g.fillStyle = RED; g.fillRect(0, 300, 1700, 14);
     g.textAlign = "left"; big(g, car.name, { x: L, y: car.name.length > 22 ? 22 : 70, room: 1180, size: 100, max: 2, color: "#fff" });
     g.fillStyle = "#fff"; g.fillRect(1290, 60, 350, 180); logoOn(g, logo, 1465, 96, 300);
-    const strip = [car.vin && `VIN ${car.vin}`, at(sale), sale.colorOut && `Outside: ${sale.colorOut}`, sale.colorIn && `Inside: ${sale.colorIn}`].filter(Boolean).join("  \u2022  ");
-    if (strip) big(g, strip, { x: L, y: 336, room: R - L, size: 38, font: "Arial" });
+    let x0 = L;
+    for (const [id, label, value, w] of [["vin", "VIN", car.vin, 560], ["miles", "Miles", sale.miles == null ? "" : num(sale.miles), 260], ["colorOut", "Outside color", sale.colorOut, 380], ["colorIn", "Inside color", sale.colorIn, 380]]) {
+      if (value) { big(g, label, { x: x0, y: 326, room: w - 20, size: 24, font: "Arial", weight: 400, color: DIM }); big(g, value, { x: x0, y: 354, room: w - 20, size: 38, font: "Arial", least: 18 }); }
+      if (id !== "vin") spots.push({ id, v: value || "", x: x0 - 6, y: 350, w: w - 14, h: 56, size: 38, hint: "+ " + label }); else if (value) spots.push({ btn: "vin", x: x0 - 6, y: 322, w: w - 14, h: 88 });
+      x0 += w;
+    }
     // the left side: two columns, and the letters shrink until it all fits
     const parts = stickerSections(sale), top = 430, low = 2030, gap = 40, wide = (SIDE - 40 - L - gap) / 2;
     const flow = (size, draw) => {
       const y = [top, top], one = size * 1.42, head = size * 1.9;
       for (const [title, list, rows] of parts) {
-        const n = y[0] <= y[1] ? 0 : 1, x = L + n * (wide + gap), from = y[n]; g.font = `400 ${size}px Arial`;
+        const n = y[0] <= y[1] ? 0 : 1, x = L + n * (wide + gap); g.font = `400 ${size}px Arial`;
         const items = rows ? rows.map(([a, b]) => { g.font = `700 ${size}px Arial`; return { a, l: lines(g, b, wide - 10) }; }) : list.map(t => ({ l: lines(g, t, wide - size * 1.2) }));
         if (draw) { g.fillStyle = INK; g.fillRect(x, y[n], wide, head - size * 0.3); g.fillStyle = "#fff"; g.font = `700 ${Math.round(size * 1.05)}px Oswald, Arial`; g.fillText(title, x + 14, y[n] + size * 1.14); }
         y[n] += head + size * 0.1;
-        for (const it of items) {
+        for (const [i, it] of items.entries()) {
+          const from = y[n];
           if (rows) { if (draw) { g.font = `400 ${Math.round(size * 0.8)}px Arial`; g.fillStyle = DIM; g.fillText(it.a, x + 4, y[n] + size * 0.8); } y[n] += size * 1.05; }
           for (const [i, l] of it.l.entries()) { if (draw) { if (!rows && !i) { g.fillStyle = RED; g.fillRect(x + 6, y[n] + size * 0.45, size * 0.36, size * 0.36); } g.font = `${rows ? 700 : 400} ${size}px Arial`; g.fillStyle = INK; g.fillText(l, x + (rows ? 4 : size * 1.1), y[n] + size); } y[n] += rows ? size * 1.2 : one; }
+          if (draw && rows) builtSpots(spots, i, it.a, rows[i][1], { x: x - 2, y: from - size * 0.1, w: wide, h: size * 1.1 }, { x: x - 2, y: from + size * 1.05, w: wide, h: y[n] - from - size }, size);
+          else if (draw) spots.push({ id: `c:${title}:${i}`, v: list[i], x: x + size * 1.1 - 6, y: from, w: wide - size * 1.1 + 6, h: y[n] - from, size });
           if (rows) y[n] += size * 0.2;
         }
-        if (draw) spots.push({ k: rows ? "built" : "cat:" + title, x: x - 6, y: from - 6, w: wide + 12, h: y[n] - from + 12 });
-        y[n] += size * 0.9;
+        // an empty line under each one, to type a new one on. It's blank on the paper.
+        if (draw && rows) builtSpots(spots, rows.length, "", "", { x: x - 2, y: y[n], w: wide * 0.5, h: one }, { x: x + wide * 0.52, y: y[n], w: wide * 0.48, h: one }, size);
+        else if (draw) spots.push({ id: `c:${title}:${list.length}`, v: "", x: x + size * 1.1 - 6, y: y[n], w: wide - size * 1.1 + 6, h: one, size, hint: "+ Add a line" });
+        y[n] += one + size * 0.6;
       }
       return Math.max(...y);
     };
@@ -160,15 +171,15 @@
     // the right side: price, how to reach them, the work, and the code
     const w = R - SIDE, mid = SIDE + w / 2; g.strokeStyle = INK; g.lineWidth = 6; g.strokeRect(SIDE, top, w, low - top); g.textAlign = "center";
     let y = big(g, "Asking price", { x: mid, y: top + 18, room: w - 60, size: 44, weight: 500, color: DIM }); y = big(g, money(sale.price), { x: mid, y: y - 6, room: w - 60, size: 128, color: RED });
-    spots.push({ k: "price", x: SIDE, y: top, w, h: y - top }); const callAt = y;
+    spots.push({ id: "price", v: money(sale.price), x: SIDE + 20, y: top + 70, w: w - 40, h: y - top - 70, size: 110, align: "center" }); const callAt = y;
     if (sale.contact) y = reach(g, sale.contact, { x: mid, y: y + 4, room: w - 50, size: 62 }); else y += 80; // room for the Add my phone number button, which doesn't print
-    spots.push({ k: "phone", x: SIDE + 10, y: callAt, w: w - 20, h: y - callAt, ...(sale.contact ? {} : { add: "Add my phone number" }) });
+    spots.push({ id: "phone", v: sale.contact || "", x: SIDE + 14, y: callAt, w: w - 28, h: y - callAt, size: 56, align: "center", hint: "Add my phone number" });
     const workAt = y + 22, qrSize = 440, qrTop = low - qrSize - 132, list = jobs.slice().sort((a, b) => b.closedAt - a.closedAt); y += 22;
     g.fillStyle = INK; g.fillRect(SIDE, y, w, 66); big(g, "Work the owner did", { x: mid, y: y + 4, room: w - 40, size: 44, color: "#fff" }); y += 84;
     const fits = Math.max(0, Math.floor((qrTop - y - 50) / 84)), show = list.slice(0, fits);
     for (const j of show) { g.textAlign = "left"; big(g, j.title, { x: SIDE + 24, y, room: w - 48, size: 31, font: "Arial", least: 18 }); big(g, `${day(j.closedAt)}${meter(j) != null ? `, ${num(meter(j))} miles` : ""}`, { x: SIDE + 24, y: y + 37, room: w - 48, size: 25, font: "Arial", weight: 400, color: DIM }); y += 84; }
     g.textAlign = "center"; if (list.length > show.length) big(g, `and ${list.length - show.length} more on the full report`, { x: mid, y: y - 2, room: w - 40, size: 29, font: "Arial", weight: 400, color: DIM });
-    spots.push({ k: "jobs", x: SIDE, y: workAt, w, h: qrTop - workAt - 10 });
+    spots.push({ btn: "jobs", x: SIDE, y: workAt, w, h: qrTop - workAt - 10 });
     qrOn(g, qr, mid - qrSize / 2, qrTop, qrSize); y = big(g, "Scan for pictures and every job", { x: mid, y: qrTop + qrSize + 6, room: w - 40, size: 42 });
     big(g, `ownfixapp.com/lookup.html, code ${code.slice(0, 4)}-${code.slice(4)}`, { x: mid, y: y + 2, room: w - 40, size: 26, font: "Arial", weight: 400, color: DIM, least: 16 });
     g.font = "400 25px Arial"; g.fillStyle = DIM; y = 2075;
@@ -211,6 +222,6 @@
     for (const l of lines(g, `Make two copies, one each.${car.gear ? "" : " The title gets signed over too, and most newer vehicles need the miles written on it."} Some states have their own form, so check with yours. This is a simple form, not legal advice.`, R - L)) { g.fillText(l, L, y); y += 38; }
     return c;
   }
-  const api = { SITES, sitesFor, ad, title, named, money, sign, sticker, stickerSections, builtOf, madeOf, EQUIPMENT, GROUPS, card, bill };
+  const api = { SITES, sitesFor, ad, title, named, money, sign, sticker, stickerSections, builtOf, madeOf, LISTED, EQUIPMENT, GROUPS, card, bill };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.TWSell = api;
 })(typeof self !== "undefined" ? self : this);

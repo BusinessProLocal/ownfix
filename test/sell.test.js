@@ -110,7 +110,7 @@ test("he can add to or take off anything in every category, and the paper never 
   assert.match(S.madeOf(vin), /^How it's built and safety are read off the VIN/); assert.match(S.madeOf(mine), /The owner changed some of it/); assert.equal(S.madeOf({ equip: ["Sunroof"] }), "Everything on it was listed by the owner."); assert.equal(S.madeOf({}), "");
   const { builtHtml } = require("../lookup.js"), facts = { engine: "3.0L V6", safety: vin.safety }, html = builtHtml(facts, car.vin, mine);
   assert.match(html, /5,000 lbs/); assert.doesNotMatch(html, /Backup camera|3\.0L/); assert.match(html, /The seller changed some of it/); assert.match(builtHtml(null, "", mine), /Listed by the seller/); assert.ok(!builtHtml(null, "", { built: [["<b>", "<i>"]] }).includes("<b>"));
-  const app = read("app.js"); assert.match(app, /"name", "built", "off"\]/); for (const k of ["price", "phone", "strip", "miles", "name", "built", "jobs"]) assert.ok(app.includes(`k === "${k}"`), k + " opens something when it's tapped");
+  const app = read("app.js"); assert.match(app, /"name", "built", "off"\]/); const draw = app.slice(app.indexOf("  drawPaper() {"), app.indexOf("  lockedSpot(k)")); assert.match(draw, /"input"/); assert.doesNotMatch(draw, /[^.]pop\(/, "typed right on the paper, no pop-up"); for (const k of ["price", "miles", "phone", "name", "colorOut"]) assert.ok(draw.includes(`id === "${k}"`), k + " can be typed on");
 });
 test("Quick is $4.99 for mowers and small stuff, and its ads never mention a report picture (Tom 12/31)", () => {
   const app = read("app.js"); assert.match(app, /quick: \{ name: "Quick For Sale Package", price: "\$4\.99" \}/); assert.match(app, /v\.gear \? box\("quick"/);
