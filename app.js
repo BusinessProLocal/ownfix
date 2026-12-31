@@ -32,7 +32,8 @@ const KINDS = {
 const ORDER = ["odo_start", "vin", "before", "oldpart", "during", "newpart", "video", "receipt", "after", "odo_end"];
 const VIDEO_MAX_SEC = 180; // 3 minutes per clip keeps files phone-sized
 const DAY = 86400000;
-const CAR_KEYS = ["tw_vehicle", "tw_vehicle2"], CAR_PHOTOS = ["vehicle-photo", "vehicle-photo-2"]; // two cars (Tom 12/24); more comes with the paid plan
+// 12/24 (Tom): two cars. 12/31: two are free, more are $5 each, one time. The first two stay where they always were on the phone.
+const CAR_MAX = 10, FREE_CARS = 2, CAR_KEYS = Array.from({ length: CAR_MAX }, (_, n) => n ? `tw_vehicle${n + 1}` : "tw_vehicle"), CAR_PHOTOS = Array.from({ length: CAR_MAX }, (_, n) => n ? `vehicle-photo-${n + 1}` : "vehicle-photo");
 const carPhotoId = () => CAR_PHOTOS[carOn()]; // the picture on the front screen: just for looks, never part of a record
 
 // ---------------- storage (IndexedDB) ----------------
@@ -89,6 +90,7 @@ function howToUrl(job) {
 }
 const C = window.TWChecks, J = window.TWJobs, B = window.TWBackup;
 const P = window.TWPackage; // PDF and zip
+const S4 = window.TWSell; // the For Sale package: ads, window sign, bill of sale
 const needed = C.needs;
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
@@ -746,7 +748,35 @@ const Sync = window.TWSync.create({ api: API, DB, sha256,
 // The cars on this phone, and the one that's picked. vehicle() is always the picked one.
 function cars() { return CAR_KEYS.map(k => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } }); }
 function setCar(n, v) { if (v) localStorage.setItem(CAR_KEYS[n], JSON.stringify(v)); else localStorage.removeItem(CAR_KEYS[n]); }
-function carOn() { const n = localStorage.getItem("tw_car") === "1" ? 1 : 0; return cars()[n] || !cars()[1 - n] ? n : 1 - n; }
+function carOn() { const all = cars(), n = Number(localStorage.getItem("tw_car")) || 0; return all[n] ? n : Math.max(0, all.findIndex(Boolean)); }
+const otherCars = n => cars().filter((c, i) => c && i !== n);
+const carRoom = () => Math.min(CAR_MAX, FREE_CARS + (Buy.have().cars || 0)), isFull = () => cars().filter(Boolean).length >= carRoom();
+
+// ---------------- things that cost money (12/31, Tom) ----------------
+// Off for everybody until Google's payment setup is done. ownfixapp.com/?try=1 turns on the test version on one phone: every button works
+// and nothing is charged. ?try=0 turns it back off.
+const Buy = {
+  ITEMS: { car: { name: "One more vehicle", price: "$5" }, everyday: { name: "Everyday For Sale package", price: "$19.99" }, classic: { name: "Classic For Sale package", price: "$29.99" } },
+  on: () => localStorage.getItem("tw_try") === "1",
+  have() { try { return JSON.parse(localStorage.getItem("tw_bought")) || {}; } catch (e) { return {}; } },
+  fromLink() { const t = new URLSearchParams(location.search).get("try"); if (t === null) return; if (t === "1") localStorage.setItem("tw_try", "1"); else localStorage.removeItem("tw_try"); history.replaceState(null, "", location.pathname); },
+  async ask(key) {
+    if (!this.on()) return false;
+    const it = this.ITEMS[key];
+    const r = await pop({ title: it.name, text: `<b style="font-size:26px">${it.price}</b><br>One time.<br><br><b>Test version:</b> nothing gets charged.`, buttons: [{ text: "Buy it (test)", cls: "gold", value: true }, { text: "Not now", cls: "ghost", value: false }] });
+    if (!r.value) return false;
+    if (key === "car") localStorage.setItem("tw_bought", JSON.stringify({ ...this.have(), cars: (this.have().cars || 0) + 1 }));
+    return true;
+  },
+};
+// what's for sale on this phone, by vehicle: what they typed, the package they have, and the code of the page once it's up
+const Sales = {
+  all() { try { return JSON.parse(localStorage.getItem("tw_sales")) || {}; } catch (e) { return {}; } },
+  get: v => Sales.all()[C.keyOf(v)] || null,
+  set(v, sale) { const all = Sales.all(); if (sale) all[C.keyOf(v)] = sale; else delete all[C.keyOf(v)]; localStorage.setItem("tw_sales", JSON.stringify(all)); },
+  move(was, now) { const sale = Sales.get(was); if (sale && C.keyOf(was) !== C.keyOf(now)) { Sales.set(was, null); Sales.set(now, sale); } },
+  pics: async sale => (await DB.photosFor("sale-" + sale.id)).sort((a, b) => a.takenAt - b.takenAt),
+};
 function vehicle() { return cars()[carOn()]; }
 
 function status(job, photos) {
@@ -1133,7 +1163,7 @@ const App = {
     scrollTo(0, 0);
   },
 
-  back() { return this.screen === "share" ? this.shareBack() : this.screen === "report" ? (this.rep && this.rep.sharing ? this.record(true) : this.jobs()) : this.screen === "pick" ? this.startNew() : this.home(); }, // from a report, back to where he picked the jobs
+  back() { return this.screen === "share" ? this.shareBack() : this.screen === "saleform" && (Sales.get(vehicle()) || {}).code ? this.sell() : this.screen === "report" ? (this.rep && this.rep.sharing ? this.record(true) : this.jobs()) : this.screen === "pick" ? this.startNew() : this.home(); }, // from a report, back to where he picked the jobs
   async home() {
     this.go("home"); this.then = false;
     const v = vehicle();
@@ -1144,15 +1174,15 @@ const App = {
     if (!v && !jobs.length && !installed() && !Sync.on() && !localStorage.getItem("tw_hello")) return this.hello();
     let h = "";
     if (deferredInstall) h += `<button class="btn ghost" onclick="App.install()">Install OwnFix on this phone</button>`;
-    const all = cars(), both = !!(all[0] && all[1]);
-    if (both) h += `<div class="cars" role="group" aria-label="Which vehicle">${all.map((c, n) => `<button aria-pressed="${n === carOn()}" onclick="App.pickCar(${n})">${esc(c.name)}</button>`).join("")}</div>`;
+    const all = cars(), many = all.filter(Boolean).length > 1;
+    if (many) h += `<div class="cars" role="group" aria-label="Which vehicle">${all.map((c, n) => c ? `<button aria-pressed="${n === carOn()}" onclick="App.pickCar(${n})">${esc(c.name)}</button>` : "").join("")}</div>`;
     if (v) {
       const pic = await DB.get("photos", carPhotoId()), at = C.lastKnownMiles(jobs, v);
       h += `<div class="card car"><button class="carpic" onclick="App.carPhoto()" aria-label="${pic ? "Change the photo of your vehicle" : "Add a photo of your vehicle"}">${pic ? `<img src="${this.url(pic.blob)}" alt="">`
           : `<svg width="38" height="31" viewBox="0 0 34 28" fill="none" stroke="#fff" stroke-width="2.2" aria-hidden="true"><path d="M3 7h7l3-4h8l3 4h7v18H3z"/><circle cx="17" cy="15.5" r="5.5"/></svg>Add a photo${v.any ? (/\b(house|home)\b/i.test(v.name) ? " of your house" : "") : ` of your ${v.gear ? "machine" : "vehicle"}`}`}</button>
         <div class="carname">${esc(v.name)}</div>
         <div class="carsub">${at != null ? (v.gear ? hours(at) : miles(at).replace(" mi", " miles")) + " &middot;" : ""}<button class="link" onclick="App.editVehicle()">Change</button> &middot; <button class="link" onclick="App.dropCar(carOn())">Delete</button></div></div>
-        ${both ? "" : `<button class="link addcar" onclick="App.editVehicle(true)">+ Add something else you fix</button>`}
+        ${!isFull() ? `<button class="link addcar" onclick="App.editVehicle(true)">+ Add something else you fix</button>` : Buy.on() && carRoom() < CAR_MAX ? `<button class="link addcar" onclick="App.moreRoom()">+ Add another one, $5</button>` : ""}
         ${going ? `<button class="btn gold go" onclick="App.job('${going.id}')">Keep going<small>${esc(going.title)}</small></button><button class="btn ghost" onclick="App.startNew()">Start a different job</button>` : `<button class="btn gold go" onclick="App.startNew()">Start a new job</button>`}
         ${every.length ? `<button class="btn navy" onclick="App.jobs()">See all my jobs${every.length > 1 ? ` (${every.length})` : ""}</button>` : ""}`;
     } else h += `<div class="card"><h2>What do you fix?</h2><p class="note">Your car, truck, motorcycle, mower, tractor, equipment, even your house. Add it first.</p><button class="btn gold" onclick="App.editVehicle()">Add it</button></div>`;
@@ -1178,7 +1208,7 @@ const App = {
       h += `<h2 class="head">Recent jobs</h2>` + show.map(({ j, s, span, thumb }) => `<button class="jobrow" onclick="App.job('${j.id}')">
         <div class="thumb">${thumb ? `<img src="${this.url(thumb.blob)}" alt="">` : "No photo"}</div>
         <div><b>${esc(j.title)}</b><small>${j.closedAt ? `${fmtDate(j.closedAt)}${span ? " &middot; " + span : ""}` : `Started ${fmtDate(j.startedAt)}`}</small>${!v ? `<small>${esc(j.vehicle)}</small>` : ""}${s.pill}</div></button>`).join("");
-      if (v && jobs.some(j => j.closedAt && C.sameCar(j, v))) h += `<button class="btn ghost" onclick="App.record()">OwnFix Report (for selling)</button>`;
+      if (v && jobs.some(j => j.closedAt && C.sameCar(j, v))) h += (Buy.on() && !v.any ? `<button class="btn navy" onclick="App.sell()">${(Sales.get(v) || {}).code ? "It's for sale: see your package" : "Sell it"}</button>` : "") + `<button class="btn ghost" onclick="App.record()">OwnFix Report (for selling)</button>`;
       if (v && !v.gear && v.vin && (Sync.on() || Sync.S.ready) && jobs.some(j => j.closedAt && j.vin === v.vin)) h += this.lookupSwitch(v.vin);
     } else {
       h += `<h2 class="head">How it works</h2>` + [["Take a before photo", "It's stamped with the date and time."], ["Do the work", "Add your parts, tools and receipts."], ["Take an after photo", "Finish the job and your record is locked."]]
@@ -1360,7 +1390,7 @@ const App = {
     }
     const madeAt = Date.now();
     // the private location stays on this phone, so it isn't in the copy either
-    const file = B.pack({ vehicle: cars()[0], vehicle2: cars()[1], jobs, photos: photos.map(({ geo, ...p }) => p), madeAt });
+    const file = B.pack({ vehicle: cars()[0], vehicle2: cars()[1], more: cars().slice(2), jobs, photos: photos.filter(p => p.kind !== "sale").map(({ geo, ...p }) => p), madeAt });
     const a = document.createElement("a");
     a.href = this.url(file); a.download = `OwnFix Backup ${new Date(madeAt).toLocaleDateString("sv-SE")}.twbackup`;
     document.body.appendChild(a); a.click(); a.remove();
@@ -1394,7 +1424,7 @@ const App = {
         await DB.put("jobs", { ...job, restoredAt: Date.now() });
         added++;
       }
-      if (!cars().some(Boolean)) for (const [n, c] of [data.vehicle, data.vehicle2].entries()) {
+      if (!cars().some(Boolean)) for (const [n, c] of [data.vehicle, data.vehicle2, ...(data.more || [])].slice(0, CAR_MAX).entries()) {
         if (!c || !c.name) continue;
         setCar(n, { name: String(c.name), vin: String(c.vin || ""), ...Object.fromEntries(["gear", "any", "other", "noVin", "noMeter"].filter(k => c[k]).map(k => [k, true])), ...(c.any && c.place ? { place: String(c.place).slice(0, 80) } : {}), ...(c.any && c.spot ? { spot: true } : {}), ...(Array.isArray(c.was) && c.was.length ? { was: c.was.slice(-10).map(x => String(x).slice(0, 120)) } : {}) });
         const pic = data.items.find(item => item.id === CAR_PHOTOS[n]);
@@ -1434,8 +1464,8 @@ const App = {
 
   pickCar(n) { localStorage.setItem("tw_car", String(n)); if (this.then) { this.then = false; return this.newJob(); } this.home(); },
   async editVehicle(second, kind) {
-    if (second && cars()[0] && cars()[1]) return; // never write over one that is there
-    const n = second ? (cars()[0] ? 1 : 0) : carOn(), v = (!second && cars()[n]) || {}, other = cars()[1 - n];
+    if (second && isFull()) return; // never write over one that is there
+    const n = second ? cars().findIndex(c => !c) : carOn(), v = (!second && cars()[n]) || {}, other = otherCars(n);
     if (!v.name) { // 12/26 (Tom): not just cars and trucks
       const what = kind ? { value: kind } : await pop({ title: "What are you adding?", text: "If you drive it on the road, pick the first one.", buttons: [{ text: "Car, truck, motorcycle or motorhome", cls: "gold", value: "car" }, { text: "Mower, tractor or equipment", cls: "gold", value: "gear" }, { text: "My house", cls: "gold", value: "any" }, { text: "Anything else", cls: "gold", value: "other" }, { text: "Cancel", cls: "ghost", value: false }] });
       if (!what.value) return;
@@ -1445,10 +1475,11 @@ const App = {
     const a = await askYearMakeModel(v.name || "", v.name ? [{ text: "Delete this vehicle", cls: "danger", value: "off" }] : []);
     if (a.value === "off") return this.dropCar(n);
     if (!a.value || !a.name) return;
-    if (!v.name && alike({ name: a.name }, other)) {
-      const r = await pop({ title: "You already have that one", text: `<b style="font-size:21px">${esc(other.name)}</b><br>is already on this phone.`,
+    const twin = !v.name && other.find(c => alike({ name: a.name }, c));
+    if (twin) {
+      const r = await pop({ title: "You already have that one", text: `<b style="font-size:21px">${esc(twin.name)}</b><br>is already on this phone.`,
         buttons: [{ text: "Use that one", cls: "gold", value: "same" }, { text: "It's a second one just like it", cls: "ghost", value: "new" }, { text: "Cancel", cls: "ghost", value: "" }] });
-      if (r.value === "same") return this.pickCar(1 - n);
+      if (r.value === "same") return this.pickCar(cars().findIndex(c => c && C.keyOf(c) === C.keyOf(twin)));
       if (!r.value) return;
     }
     let vin = v.vin || "";
@@ -1487,6 +1518,7 @@ const App = {
   // 12/28 (Tom): "It could have 3 or 4 lawnmowers. How do you know which is which?" Jobs without a VIN or serial number go by the
   // name, so every thing gets its own. Same name as something else = ask, never mix them.
   async ownName(v, other, next) {
+    const others = [].concat(other || []), full = !!this.noRoom && this.noRoom();
     const low = x => String(x || "").toLowerCase().trim(), names = c => c ? [c.name, ...(c.was || [])].map(low) : [];
     let fresh = false;
     if (v.was) next = { ...next, was: v.was };
@@ -1495,7 +1527,7 @@ const App = {
     if (v.name && !v.vin && !next.vin && low(v.name) !== low(next.name)) {
       const had = (await DB.all("jobs")).filter(j => C.sameCar(j, v)).length;
       if (had) {
-        const r = await pop({ title: "Same one, or a different one?", text: `<b>${esc(v.name)}</b> has ${had} job${had === 1 ? "" : "s"} on it.${other ? "<br><br>If it's a different one, this takes its place on the front screen. The jobs stay saved under See all my jobs." : ""}`,
+        const r = await pop({ title: "Same one, or a different one?", text: `<b>${esc(v.name)}</b> has ${had} job${had === 1 ? "" : "s"} on it.${full ? "<br><br>If it's a different one, this takes its place on the front screen. The jobs stay saved under See all my jobs." : ""}`,
           buttons: [{ text: "Same one, just a new name", cls: "gold", value: "same" }, { text: "It's a different one", cls: "ghost", value: "new" }, { text: "Cancel", cls: "ghost", value: "" }] });
         if (!r.value) return null;
         if (r.value === "same") next = { ...next, was: [...new Set([...(v.was || []), v.name])].filter(x => low(x) !== low(next.name)).slice(-10) };
@@ -1503,8 +1535,9 @@ const App = {
       }
     }
     while (true) {
-      if (other && other.vin && next.vin && C.keyOf(other) === C.keyOf(next)) { await pop({ title: "You already have that one", text: `${esc(other.name)} is already on this phone.` }); return null; }
-      const taken = names(other).includes(low(next.name)) || (fresh && names(v).includes(low(next.name)));
+      const twin = others.find(c => c.vin && next.vin && C.keyOf(c) === C.keyOf(next));
+      if (twin) { await pop({ title: "You already have that one", text: `${esc(twin.name)} is already on this phone.` }); return null; }
+      const taken = others.some(c => names(c).includes(low(next.name))) || (fresh && names(v).includes(low(next.name)));
       if (!taken) {
         if (v.name && low(v.name) === low(next.name)) return next; // its own name
         const old = (await DB.all("jobs")).filter(j => C.sameCar(j, { name: next.name, vin: next.vin }) && !(j.vin && j.vin === next.vin) && (fresh || !C.sameCar(j, v))).length;
@@ -1525,10 +1558,12 @@ const App = {
     if (!next) return;
     return this.putCar(n, v, other, next);
   },
+  noRoom: () => isFull(),
   async putCar(n, v, other, { fresh, ...next }) {
-    if (fresh && !other) n = 1 - n; // there's room for both
+    if (fresh && !isFull()) n = cars().findIndex(c => !c); // there's room for both
     // a different vehicle doesn't keep the old one's picture (fixing the name or adding the VIN does)
     else if (fresh || (v.name && v.name !== next.name && (v.vin || "") !== next.vin)) await DB.del("photos", CAR_PHOTOS[n]);
+    if (v.name && !fresh) Sales.move(v, next); // a new name or a VIN: its for-sale page stays with it
     setCar(n, next); Sync.touched();
     this.pickCar(n);
   },
@@ -1593,22 +1628,23 @@ const App = {
   async stay(id) { const y = scrollY; await this.job(id); scrollTo(0, y); },
   // Sold it, or typed it in wrong. Its jobs always stay.
   async dropCar(n, back) {
-    const c = cars()[n], other = cars()[1 - n];
+    const c = cars()[n], at = cars().findIndex((x, i) => i !== n && alike(c, x)), other = cars()[at];
     if (!c) return;
     const had = (await DB.all("jobs")).filter(j => C.sameCar(j, c)).length, jobs = `${had} job${had === 1 ? "" : "s"}`;
     // the same car put in twice: what was done under this name goes to the one that stays
-    const twin = had && !c.vin && alike(c, other);
+    const twin = had && !c.vin && !!other;
     const r = await pop({ title: `Delete ${c.name}?`, text: twin ? `Its ${jobs} will move to your <b>${esc(other.name)}</b>.` : had ? `Its ${jobs} and the photos stay saved under See all my jobs. If you're selling it, share its OwnFix Report first.` : "It has no jobs on it.",
       buttons: [{ text: "Keep it", cls: "gold", value: false }, { text: "Delete it", cls: "danger", value: true }] });
     if (!r.value) return back ? this.startNew() : undefined;
-    if (twin) setCar(1 - n, { ...other, was: [...new Set([...(other.was || []), c.name, ...(c.was || [])])].slice(-10) });
+    if (twin) setCar(at, { ...other, was: [...new Set([...(other.was || []), c.name, ...(c.was || [])])].slice(-10) });
+    if (Sales.get(c)) await this.saleOff(c);
     await DB.del("photos", CAR_PHOTOS[n]);
-    if (!n) { // the second one moves up
-      const pic = await DB.get("photos", CAR_PHOTOS[1]);
-      if (pic) { await DB.put("photos", { ...pic, id: CAR_PHOTOS[0], jobId: CAR_PHOTOS[0] }); await DB.del("photos", CAR_PHOTOS[1]); }
-      setCar(0, cars()[1]);
+    for (let i = n; i < CAR_MAX - 1; i++) { // the ones after it move up
+      const pic = await DB.get("photos", CAR_PHOTOS[i + 1]);
+      if (pic) { await DB.put("photos", { ...pic, id: CAR_PHOTOS[i], jobId: CAR_PHOTOS[i] }); await DB.del("photos", CAR_PHOTOS[i + 1]); }
+      setCar(i, cars()[i + 1]);
     }
-    setCar(1, null); Sync.touched();
+    setCar(CAR_MAX - 1, null); Sync.touched();
     if (back) { localStorage.setItem("tw_car", "0"); return this.startNew(); }
     this.pickCar(0);
   },
@@ -1618,15 +1654,16 @@ const App = {
   then: false, // true = go pick the job as soon as the new thing is added
   async startNew() {
     this.go("where"); this.then = false;
-    const all = cars(), full = !!(all[0] && all[1]), rows = [];
+    const all = cars(), full = isFull(), rows = [];
     for (const [n, c] of all.entries()) if (c) {
       const pic = await DB.get("photos", CAR_PHOTOS[n]);
       rows.push(`<div class="jobline"><button class="jobrow" onclick="App.workOn(${n})"><div class="thumb">${pic ? `<img src="${this.url(pic.blob)}" alt="">` : "No photo"}</div><div><b>${esc(c.name)}</b><small>${c.other ? "Anything else" : c.any ? (/\b(house|home)\b/i.test(c.name) ? "House" : "House or anything else") : c.gear ? "Mower or equipment" : "Vehicle"}</small></div></button><button class="link rowdel" onclick="App.dropCar(${n},true)" aria-label="Delete ${esc(c.name)}">Delete</button></div>`);
     }
-    $("main").innerHTML = `<h1 class="head">What are you working on?</h1>${rows.join("")}<h2 class="head">Add something new</h2>${full ? `<p class="note">You have 2 on this phone, and that's the most it holds right now. Delete one to add another. Its jobs stay saved.</p>`
+    $("main").innerHTML = `<h1 class="head">What are you working on?</h1>${rows.join("")}<h2 class="head">Add something new</h2>${full && Buy.on() && carRoom() < CAR_MAX ? `<p class="note">You have ${all.filter(Boolean).length} on this phone. Add another one for $5, one time.</p><button class="btn gold" onclick="App.moreRoom()">Add another one, $5</button>` : full ? `<p class="note">You have ${all.filter(Boolean).length} on this phone, and that's the most it holds right now. Delete one to add another. Its jobs stay saved.</p>`
       : [["car", "Car, truck, motorcycle or motorhome"], ["gear", "Mower, tractor or equipment"], ["any", "My house"], ["other", "Anything else"]].map(([k, t]) => `<button class="btn ghost" onclick="App.addThing('${k}')">+ ${t}</button>`).join("")}`;
     scrollTo(0, 0);
   },
+  async moreRoom() { const from = this.screen; if (!(await Buy.ask("car"))) return; if (from === "where") { await this.startNew(); return; } return this.editVehicle(true); },
   workOn(n) { localStorage.setItem("tw_car", String(n)); return this.newJob(); },
   addThing(kind) { this.then = true; return this.editVehicle(true, kind); },
   async newJob() {
@@ -2126,6 +2163,168 @@ ${body}</main></body></html>`;
       try { await navigator.clipboard.writeText(link); line = "<b>Link copied.</b> Paste it in a text, an email or your ad."; } catch (e) { line = `Copy this link: ${esc(link)}`; }
     }
   },
+  // ---------------- the For Sale package (12/31, Tom) ----------------
+  // Front screen > Sell it > pick a package > one page to fill in > everything on one screen.
+  saleCar() { const v = vehicle(); return { name: v.name, vin: v.vin || "", gear: !!v.gear }; },
+  async sell() {
+    const v = vehicle(), sale = Sales.get(v);
+    if (!Buy.on()) return this.home();
+    if (sale && sale.code && Sync.on() && Sync.codes().length && !Sync.codes().some(c => c.code === sale.code)) { Sales.set(v, { ...sale, code: "" }); return this.sell(); } // turned off under My account
+    if (sale) return sale.code ? this.saleDone() : this.saleForm();
+    this.go("sell");
+    const box = (key, title, list) => `<div class="card"><h2>${title}</h2><b class="bigcode">${Buy.ITEMS[key].price}</b><ul class="gets">${list.map(x => `<li>${x}</li>`).join("")}</ul><button class="btn gold" onclick="App.buySale('${key}')">Pick this one</button></div>`;
+    $("main").innerHTML = `<h1 class="head">Sell your ${v.gear ? "machine" : "vehicle"}</h1><p class="note">A buyer can see every job you did on it. That's what helps you get your price.</p>
+      ${box("everyday", "Everyday", ["A for-sale page with your pictures, price and every job", "A window sign with a QR code, ready to print", v.gear ? "Your ad written for Facebook, Craigslist and OfferUp" : "Your ad written for Facebook, Craigslist, OfferUp, Cars.com and Autotrader", "A picture of your report to put in the ad", "A bill of sale to print"])}
+      ${box("classic", "Classic", ["Everything in Everyday", `The story of your ${v.gear ? "machine" : "vehicle"}, and what's original on it`, v.gear ? "Your ad written for eBay too" : "Your ad written for eBay, Hemmings and Bring a Trailer too"])}`;
+    scrollTo(0, 0);
+  },
+  async buySale(plan) { if (!(await Buy.ask(plan))) return; const v = vehicle(); Sales.set(v, { id: uid(), plan }); return this.saleForm(); },
+  async saleForm() {
+    const v = vehicle(), sale = Sales.get(v), jobs = (await this.recordJobs()).jobs, pics = await Sales.pics(sale), classic = sale.plan === "classic", up = !!sale.code;
+    this.go("saleform");
+    if (sale.miles === undefined) { const at = C.lastKnownMiles(jobs, v); if (at != null) sale.miles = at; }
+    const box = (key, label, hint, more = "") => `<label for="sale-${key}" class="placel">${label}</label><input id="sale-${key}" data-sale="${key}" value="${esc(sale[key] == null ? "" : sale[key])}" placeholder="${esc(hint)}" ${more}>`;
+    const area = (key, label, hint, max = 1500) => `<label for="sale-${key}" class="placel">${label}</label><textarea id="sale-${key}" data-sale="${key}" maxlength="${max}" placeholder="${esc(hint)}">${esc(sale[key] || "")}</textarea>`;
+    $("main").innerHTML = `<h1 class="head">${up ? "Change your ad" : "Your ad"}</h1><p class="note"><b>${esc(v.name)}</b></p>
+      <div class="card">${box("price", "Your price", "21,500", 'inputmode="numeric" maxlength="12"')}${v.noMeter ? "" : box("miles", v.gear ? "Hours on it" : "Miles on it", v.gear ? "450" : "98,000", 'inputmode="numeric" maxlength="12"')}
+        ${box("town", "Your town", "Sanford, Maine", 'maxlength="80"')}${box("contact", "How a buyer reaches you", "Call or text 207-555-0100", 'maxlength="120"')}
+        <p class="note" style="margin:8px 0 0">Anybody with the link or the sign will see this.</p></div>
+      <div class="card">${area("about", "What's good about it", "Runs great, new tires, no rust")}${area("fix", "What it needs, if anything", "Small dent in the back bumper")}
+        ${classic ? area("story", "Its story", "Where it came from, who had it, what you did to it", 4000) + area("original", "What's original", "Original engine and paint") : ""}</div>
+      ${up ? "" : `<div class="card"><h2>Pictures for the ad</h2><p class="note">${pics.length ? `You have ${pics.length}. ` : ""}Get all four sides, the inside, the engine, the miles and anything that needs work.</p>
+        ${pics.length ? `<div class="ppicks">${pics.map(p => `<div class="salepic"><img src="${this.url(p.blob)}" alt=""><button class="link" onclick="App.dropSalePic('${p.id}')">Take it out</button></div>`).join("")}</div>` : ""}
+        ${pics.length < 30 ? `<button class="btn navy" onclick="App.salePic()">Take pictures</button>` : ""}</div>
+      <div class="card"><h2>Your OwnFix Report</h2><p class="note">${jobs.length} finished job${jobs.length === 1 ? "" : "s"} will be on your for-sale page, with the pictures. Your notes show too, so look them over first. Videos stay on this phone.</p>
+        <button class="switch ${sale.receipts ? "on" : ""}" role="switch" aria-checked="${!!sale.receipts}" onclick="App.saleReceipts()"><b>Show receipts</b><span>${sale.receipts ? "On" : "Off"}</span><i></i></button>${sale.receipts ? `<p class="note" style="margin:8px 0 0">Make sure none of them show a card number.</p>` : ""}</div>`}
+      <button class="btn gold" onclick="${up ? "App.saveSale()" : "App.makeSale()"}">${up ? "Save the changes" : "Make my package"}</button>`;
+    for (const el of document.querySelectorAll("[data-sale]")) el.oninput = () => this.keepSale();
+    this.keepSale(); scrollTo(0, 0);
+  },
+  // saved as they type, so a phone call doesn't lose it
+  keepSale() {
+    const v = vehicle(), sale = { ...Sales.get(v) }; if (!sale.id) return {};
+    for (const el of document.querySelectorAll("[data-sale]")) { const k = el.dataset.sale, words = el.value.trim(); sale[k] = k === "price" || k === "miles" ? (words.replace(/\.\d*$/, "").replace(/\D/g, "") ? Number(words.replace(/\.\d*$/, "").replace(/\D/g, "")) : null) : words; }
+    Sales.set(v, sale); return sale;
+  },
+  async saleAgain() { this.keepSale(); const y = scrollY; await this.saleForm(); scrollTo(0, y); },
+  async saleReceipts() { const v = vehicle(), sale = this.keepSale(); Sales.set(v, { ...sale, receipts: !sale.receipts }); return this.saleAgain(); },
+  async salePic() {
+    const v = vehicle(), sale = this.keepSale(), jobId = "sale-" + sale.id;
+    while ((await DB.photosFor(jobId)).length < 30) {
+      const shot = await Cam.grab(v.name, "Pinch to zoom, tap to take it"); if (!shot) break;
+      if (!(await Cam.review({ blob: shot }, "Like how it looks?"))) continue;
+      try { await DB.put("photos", { id: "sale-" + uid(), jobId, kind: "sale", takenAt: Date.now(), blob: await this.buyerCopy({ blob: shot }, false) }); }
+      catch (e) { await pop({ title: "Couldn't save that picture", text: "Try it again." }); continue; }
+      const r = await pop({ title: "Got it", text: "Take another one?", buttons: [{ text: "Take another one", cls: "gold", value: true }, { text: "That's all of them", cls: "ghost", value: false }] });
+      if (!r.value) break;
+    }
+    return this.saleAgain();
+  },
+  async dropSalePic(id) { await DB.del("photos", id); return this.saleAgain(); },
+  saleWords(sale) { return Object.fromEntries(["plan", "price", "miles", "town", "contact", "about", "fix", "story", "original"].filter(k => sale[k] != null && sale[k] !== "" && (sale.plan === "classic" || !["story", "original"].includes(k))).map(k => [k, sale[k]])); },
+  async makeSale() {
+    const v = vehicle(), sale = this.keepSale(), pics = await Sales.pics(sale);
+    if (!sale.price) { await pop({ title: "Add your price", text: "Buyers skip an ad with no price on it." }); $("sale-price").focus(); return; }
+    if (!pics.length) { await pop({ title: "Take a picture first", text: "You need at least one picture. More is better." }); return; }
+    if (!sale.contact) { const r = await pop({ title: "No way to reach you?", text: "Somebody who scans the sign won't know how to get hold of you.", buttons: [{ text: "Add it", cls: "gold", value: false }, { text: "Leave it off", cls: "ghost", value: true }] }); if (!r.value) { $("sale-contact").focus(); return; } }
+    if (!Sync.on()) {
+      const r = await pop({ title: "Sign in first", text: "Your for-sale page is online, so it needs online records turned on.", buttons: [{ text: "Turn on online records", cls: "gold", value: true }, { text: "Not now", cls: "ghost", value: false }] });
+      if (r.value) { await this.signIn(); if (Sync.on()) return this.saleForm(); }
+      return;
+    }
+    busy("Saving your jobs online\u2026");
+    try {
+      await Sync.now();
+      const { jobs } = await this.recordJobs(), files = [];
+      for (const j of jobs) if (!(await Sync.isSaved(j))) throw Object.assign(new Error("Your jobs are still saving online. Give it a minute with a good signal and try again."), { plain: true });
+      for (const p of pics) files.push({ sale: true, takenAt: p.takenAt, type: "image/jpeg", blob: p.blob });
+      for (const j of jobs) for (const p of (await DB.photosFor(j.id)).sort((a, b) => a.takenAt - b.takenAt)) if (p.kind !== "video" && (p.kind !== "receipt" || sale.receipts)) files.push({ id: p.id, type: "image/jpeg", blob: await this.buyerCopy(p, !p.clean) });
+      const code = await Sync.shareCode({ jobs: jobs.map(j => j.id), thing: v.name, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, address: false, places: {}, sale: this.saleWords(sale), files, onStep: (n, all) => busy(`Sending picture ${n + 1} of ${all}. Keep OwnFix open.`) });
+      Sales.set(v, { ...Sales.get(v), code, jobIds: jobs.map(j => j.id), shots: files.filter(f => !f.sale).length });
+    } catch (e) { unbusy(); await pop({ title: "That didn't work", text: esc(e.offline ? "You need a signal for this. What you typed is saved." : e.plain || e.status ? e.message : "Close OwnFix, open it again and try once more. What you typed is saved.") }); return; }
+    unbusy(); return this.saleDone();
+  },
+  async saveSale() {
+    const sale = this.keepSale();
+    if (!sale.price) { await pop({ title: "Add your price", text: "Buyers skip an ad with no price on it." }); return; }
+    busy("One second\u2026");
+    try { await Sync.editSale(sale.code, this.saleWords(sale)); } catch (e) { unbusy(); await pop({ title: "That didn't work", text: esc(e.offline ? "You need a signal to change this." : e.message) }); return; }
+    unbusy();
+    await pop({ title: "Your page is changed", text: "The link and the QR code are still the same. If you changed the price, miles or how to reach you, print a new window sign and fix it in your ads too." });
+    return this.saleDone();
+  },
+  saleLink: code => `https://ownfixapp.com/lookup.html#${code}`,
+  saleDone() {
+    const v = vehicle(), sale = Sales.get(v), link = this.saleLink(sale.code), sites = S4.sitesFor(sale.plan, v.gear);
+    this.go("saledone");
+    $("main").innerHTML = `<h1 class="head">Your For Sale package</h1><p class="note"><b>${esc(v.name)}</b>, ${S4.money(sale.price)}</p>
+      <div class="card"><h2>1. Your for-sale page</h2><p class="note">Your pictures, your price and every job. Send it to anybody.</p><button class="btn gold" onclick="App.sendSale()">Send the link</button><a class="btn ghost" href="${link}" target="_blank" rel="noopener">See it</a></div>
+      <div class="card"><h2>2. Window sign</h2><p class="note">They scan it and your page opens.</p><button class="btn gold" onclick="App.salePaper('sign')">Print the sign</button></div>
+      <div class="card"><h2>3. Pictures for your ads</h2><p class="note">Your pictures, and one of your report. Save them before you start your ads.</p><button class="btn gold" onclick="App.salePics()">Save them to my phone</button></div>
+      <div class="card"><h2>4. Your ads</h2><p class="note">Tap one. We copy your ad and open the site. Hold your finger in their box and tap Paste.</p>
+        ${sites.map(s => `<div class="codeline"><button class="btn navy" onclick="App.saleAd('${s.key}')">${s.name}</button><small>${s.tip}</small></div>`).join("")}</div>
+      <div class="card"><h2>5. Bill of sale</h2><p class="note">For when somebody says yes. Write in the price, the date and both names.</p><button class="btn gold" onclick="App.salePaper('bill')">Print it</button></div>
+      <button class="btn navy" onclick="App.saleForm()">Change my price or words</button>
+      <button class="btn ghost" onclick="App.sold()">I sold it</button>`;
+    scrollTo(0, 0);
+  },
+  async sendSale() {
+    const v = vehicle(), sale = Sales.get(v), link = this.saleLink(sale.code);
+    if (navigator.share) { try { await navigator.share({ title: "For sale", text: `${S4.title(this.saleCar(), sale)}. See the pictures and every job I did:\n${link}` }); return; } catch (e) { if (e.name === "AbortError") return; } }
+    let ok = true; try { await navigator.clipboard.writeText(link); } catch (e) { ok = false; }
+    await pop({ title: ok ? "Link copied" : "Copy this link", text: esc(link) });
+  },
+  async saleJobs(sale) { const jobs = []; for (const id of sale.jobIds || []) { const j = await DB.get("jobs", id); if (j) jobs.push(j); } return jobs; },
+  async saleAd(key) {
+    const sale = Sales.get(vehicle()), site = S4.SITES.find(s => s.key === key), words = S4.ad(site, { car: this.saleCar(), sale, jobs: await this.saleJobs(sale), link: this.saleLink(sale.code) });
+    const r = await pop({ title: site.name, body: `<textarea id="adWords" translate="no" aria-label="Your ad" style="height:42vh">${esc(words)}</textarea>`, text: "Here's your ad. Change anything you want.", buttons: [{ text: "Copy it and open the site", cls: "gold", value: "go" }, { text: "Just copy it", cls: "navy", value: "copy" }, { text: "Back", cls: "ghost", value: "" }] });
+    if (!r.value) return;
+    try { await navigator.clipboard.writeText($("adWords").value); } catch (e) { $("adWords").select(); document.execCommand("copy"); }
+    if (r.value === "go") window.open(site.url, "_blank", "noopener"); else await pop({ title: "Ad copied", text: "Hold your finger in the box where it goes, then tap Paste." });
+  },
+  async saleLogo() { try { return await createImageBitmap(await (await fetch("logo-print.jpg?v=1")).blob()); } catch (e) { return null; } },
+  async saleCard(sale) { return S4.card(document.createElement("canvas"), { car: this.saleCar(), sale, jobs: await this.saleJobs(sale), photos: sale.shots || 0, logo: await this.saleLogo() }); },
+  jpegOf: (c, q = 0.92) => new Promise(res => c.toBlob(res, "image/jpeg", q)),
+  saveFile(file) { const a = document.createElement("a"); a.href = this.url(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); },
+  async salePaper(what) {
+    const v = vehicle(), sale = Sales.get(v), car = this.saleCar(); busy("Putting it together\u2026");
+    let file;
+    try {
+      await Promise.all(["700 100px Oswald", "500 100px Oswald"].map(f => document.fonts.load(f)));
+      const c = document.createElement("canvas");
+      if (what === "sign") { const qr = window.qrcode(0, "M"); qr.addData(this.saleLink(sale.code)); qr.make(); S4.sign(c, { car, sale, code: sale.code, qr, logo: await this.saleLogo() }); } else S4.bill(c, { car, sale });
+      const b = await this.jpegOf(c), name = `${what === "sign" ? "Window sign" : "Bill of sale"} ${v.name}`.replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 80);
+      file = new File([P.sheet({ w: c.width, h: c.height, jpeg: new Uint8Array(await b.arrayBuffer()) })], name + ".pdf", { type: "application/pdf" });
+    } catch (e) { unbusy(); await pop({ title: "That didn't work", text: "Close OwnFix, open it again and try once more." }); return; }
+    unbusy();
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: file.name }); return; } catch (e) { if (e.name === "AbortError") return; } }
+    this.saveFile(file); await pop({ title: "Saved", text: `It's in your <b>Downloads</b>:<br><b>${esc(file.name)}</b>` });
+  },
+  async salePics() {
+    const v = vehicle(), sale = Sales.get(v), pics = await Sales.pics(sale); busy("Putting it together\u2026");
+    try {
+      await Promise.all(["700 100px Oswald", "500 100px Oswald"].map(f => document.fonts.load(f)));
+      const base = v.name.replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 50), files = pics.map((p, n) => new File([p.blob], `${base} ${String(n + 1).padStart(2, "0")}.jpg`, { type: "image/jpeg" }));
+      files.push(new File([await this.jpegOf(await this.saleCard(sale))], `${base} OwnFix Report.jpg`, { type: "image/jpeg" }));
+      for (const f of files) { this.saveFile(f); await new Promise(r => setTimeout(r, 500)); }
+      unbusy(); await pop({ title: "Pictures saved", text: `${files.length} pictures are in your phone's <b>Downloads</b>. The one that says <b>OwnFix Report</b> goes in with the others. If your phone asked to allow more than one download, say yes and tap it again.` });
+    } catch (e) { unbusy(); await pop({ title: "That didn't work", text: "Close OwnFix, open it again and try once more." }); }
+  },
+  async sold() {
+    const v = vehicle(), r = await pop({ title: "Did you sell it?", text: "Your for-sale page comes down, and the link and QR code stop working. Take your ads down on the other sites too. Your jobs stay on your phone.", buttons: [{ text: "Yes, take it down", cls: "gold", value: true }, { text: "Not yet", cls: "ghost", value: false }] });
+    if (!r.value) return;
+    busy("One second\u2026"); const ok = await this.saleOff(v); unbusy();
+    if (!ok) { await pop({ title: "That didn't work", text: "You need a signal to take your page down. Try again when you have one." }); return; }
+    await pop({ title: "Your page is down", text: "Congratulations on the sale!" });
+    return this.home();
+  },
+  // the page first. If that can't happen now, nothing is erased, so they can try again. (Deleting the vehicle leaves the code under My account.)
+  async saleOff(v) {
+    const sale = Sales.get(v); if (!sale) return true;
+    if (sale.code) { try { await Sync.endCode(sale.code); } catch (e) { if (e.status !== 404) return false; } }
+    for (const p of await DB.photosFor("sale-" + sale.id)) await DB.del("photos", p.id);
+    Sales.set(v, null); return true;
+  },
   async endCode(code) {
     const r = await pop({ title: "Turn off this code?", text: `<b class="bigcode">${spaced(code)}</b>Nobody will be able to see that report anymore. The copies are erased. Your own jobs stay right where they are.`, buttons: [{ text: "Turn it off", cls: "gold", value: true }, { text: "Leave it on", cls: "ghost", value: false }] });
     if (!r.value) return;
@@ -2343,6 +2542,7 @@ ${body}</main></body></html>`;
   try { await DB.open(); } catch (e) { $("main").innerHTML = `<p>Storage is blocked on this browser. Turn off private/incognito mode.</p>`; return; }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   PhoneBack.start();
+  Buy.fromLink();
   App.home();
   Sync.check();
   addEventListener("online", () => { Sync.check(); Sync.soon(500); });

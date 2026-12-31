@@ -71,12 +71,22 @@
       ${left > 0 || more > 0 ? `<p class="cap">The owner left out ${[left > 0 && `${left} picture${left > 1 ? "s" : ""}`, more > 0 && `${more} video${more > 1 ? "s" : ""}`].filter(Boolean).join(" and ")}.</p>` : ""}
       ${job.files.length ? `<details><summary>Fingerprints</summary><p class="fp">Each picture and video is fingerprinted when it's taken. If somebody has the original, its fingerprint has to match.<br>${job.files.map(f => `${esc(called(job, f.kind))}, ${esc(stamp(f.takenAt))}: ${esc(f.hash)}`).join("<br>")}</p></details>` : ""}</section>`;
   }
+  // ---- 12/31 (Tom): a for-sale page. The pictures and price on top, then every job under it ----
+  function saleTop(report, code) {
+    const s = report.sale, gear = report.jobs.some(j => j.gear && !j.quick), phone = (/(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}/.exec(s.contact || "") || [""])[0], tel = phone.replace(/\D/g, "");
+    const more = [["What's good about it", s.about], ["What it needs", s.fix], ["Its story", s.story], ["What's original", s.original]].filter(([, words]) => words);
+    return `<section class="car sale"><h2>For sale</h2><b class="thing">${esc(report.thing)}</b><strong class="price">$${num(s.price)}</strong>${s.miles != null ? `<p>${num(s.miles)} ${gear ? "hours" : "miles"}</p>` : ""}${s.town ? `<p translate="no">${esc(s.town)}</p>` : ""}
+      ${s.contact ? `<p class="reach" translate="no">${esc(s.contact)}</p>` : ""}${tel ? `<div class="two"><a class="check" href="tel:${tel}">Call</a><a class="check" href="sms:${tel}">Text</a></div>` : ""}</section>
+      ${s.pics.length ? `<section><div class="pics sale">${s.pics.map((n, i) => `<figure><button type="button" class="pic" data-pic="${Number(n)}" aria-label="Picture ${i + 1}, see it bigger"><img src="${fileUrl(code, n)}" alt="Picture ${i + 1}"${i > 3 ? ` loading="lazy"` : ""}></button></figure>`).join("")}</div></section>` : ""}
+      ${more.length ? `<section>${more.map(([t, words]) => `<h3>${t}</h3><p class="notes" translate="no">${esc(words)}</p>`).join("")}</section>` : ""}
+      <section class="car"><h2>The work the owner did</h2><p>${report.jobs.length} finished job${report.jobs.length === 1 ? "" : "s"}, with the photos and dates.</p><button type="button" class="plain" id="print">Print or save it</button></section>`;
+  }
   function shareReport(report, code) {
     zone = report.zone || undefined;
     const jobs = report.jobs.slice().sort((a, b) => b.closedAt - a.closedAt), any = jobs.some(j => !j.gear);
-    return `<section class="car"><h2>OwnFix Report</h2><b class="thing">${esc(report.thing)}</b><p>${jobs.length} finished job${jobs.length === 1 ? "" : "s"}, done by the owner. Shared ${esc(day(report.madeAt))}.</p><button type="button" class="plain" id="print">Print or save it</button></section>
+    return `${report.sale ? saleTop(report, code) : `<section class="car"><h2>OwnFix Report</h2><b class="thing">${esc(report.thing)}</b><p>${jobs.length} finished job${jobs.length === 1 ? "" : "s"}, done by the owner. Shared ${esc(day(report.madeAt))}.</p><button type="button" class="plain" id="print">Print or save it</button></section>`}
       ${jobs.map(j => shareJob(j, code)).join("")}
-      <section><h2>Good to know</h2><p>The owner did this work and took the photos and videos with the camera inside the OwnFix app. The app stamps the date and time.${any ? " It checks the VIN and miles against the photos." : ""} We don't inspect anything, and there may be other work that isn't here.</p></section>`;
+      <section><h2>Good to know</h2><p>The owner did this work and took the photos and videos with the camera inside the OwnFix app. The app stamps the date and time.${any ? " It checks the VIN and miles against the photos." : ""} We don't inspect anything, and there may be other work that isn't here.</p>${report.sale ? `<p>The seller wrote the price and the ad. OwnFix isn't part of the sale. See the vehicle and check the title before you pay anybody.</p>` : ""}</section>`;
   }
   async function getFacts(vin) {
     try {
@@ -125,7 +135,7 @@
     if (code.length === 17) { $("vin").value = code; return $("form").requestSubmit(); } // 12/31: a link with a VIN in it looks it up by itself
     if (code.length !== 8) return;
     document.body.classList.add("from-link"); // 12/29 (Tom): they tapped a link, so just the report, no box to type in
-    openCode(code).then(() => { if (document.body.classList.contains("has-report")) document.title = "OwnFix Report"; else document.body.classList.remove("from-link"); });
+    openCode(code).then(() => { if (document.body.classList.contains("has-report")) document.title = document.querySelector(".sale") ? "For sale" : "OwnFix Report"; else document.body.classList.remove("from-link"); });
   };
   addEventListener("hashchange", fromLink); fromLink();
 })(typeof self !== "undefined" ? self : this);

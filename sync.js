@@ -4,7 +4,7 @@
 (function (root) {
   const KEY = "tw_online";
   // 12/24 (Tom): two cars. Each has its own place on the phone, its own picture and its own place online.
-  const CARS = [{ n: 0, pic: "vehicle-photo", field: "vehicle", path: "/vehicle" }, { n: 1, pic: "vehicle-photo-2", field: "vehicle2", path: "/vehicle/2" }];
+  const CARS = Array.from({ length: 10 }, (_, n) => n ? { n, pic: `vehicle-photo-${n + 1}`, field: `vehicle${n + 1}`, path: `/vehicle/${n + 1}` } : { n, pic: "vehicle-photo", field: "vehicle", path: "/vehicle" }); // 12/31: room for the extra ones
   const lsGet = (k, d) => { try { return JSON.parse(root.localStorage.getItem(k)) || d; } catch (e) { return d; } };
   const lsSet = (k, v) => root.localStorage.setItem(k, JSON.stringify(v));
 
@@ -177,7 +177,7 @@
       // 12/28 (Tom): share codes. files: [{ id, type, blob }], already the copies a buyer should get
       codes: () => (state() || {}).codes || [],
       async shareCode({ files, onStep = () => {}, ...what }) {
-        const { code, piece } = await call("/shares", { method: "POST", body: { ...what, files: files.map(f => ({ id: f.id, type: f.type, size: f.blob.size })) } });
+        const { code, piece } = await call("/shares", { method: "POST", body: { ...what, files: files.map(f => ({ ...(f.sale ? { sale: true, takenAt: f.takenAt } : { id: f.id }), type: f.type, size: f.blob.size })) } });
         try {
           for (const [n, f] of files.entries()) {
             onStep(n, files.length, f.type !== "image/jpeg");
@@ -195,6 +195,7 @@
         } catch (e) { call(`/shares/${code}/off`, { method: "POST", body: {} }).catch(() => {}); throw e; }
       },
       async endCode(code) { const out = await call(`/shares/${code}/off`, { method: "POST", body: {} }); update(x => { x.codes = out.shares; }); },
+      async editSale(code, sale) { const out = await call(`/shares/${code}/sale`, { method: "POST", body: sale }); update(x => { x.codes = out.shares; }); },
       deleted(id) { update(x => { if (!x.deleted.includes(id)) x.deleted.push(id); }); },
       savedAt(id) { const s = state(); return s && s.jobs[id] ? s.jobs[id].at : 0; },
       // is this exact version of the job online?

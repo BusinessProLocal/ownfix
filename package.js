@@ -132,6 +132,15 @@
     out.push(bytes(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${places.map(n => String(n).padStart(10, "0") + " 00000 n \n").join("")}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${at}\n%%EOF`));
     return join(out);
   }
-  const api = { zip, pdf, wrap, crc };
+  // one picture that fills a letter page (the window sign and the bill of sale, 12/31)
+  function sheet({ w, h, jpeg }) {
+    const draw = `q ${W} 0 0 ${H} 0 0 cm /I1 Do Q`, objects = [bytes("<< /Type /Catalog /Pages 2 0 R >>"), bytes("<< /Type /Pages /Count 1 /Kids [3 0 R] >>"), bytes(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Contents 4 0 R /Resources << /XObject << /I1 5 0 R >> >> >>`), bytes(`<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`),
+      join([bytes(`<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`), jpeg, bytes("\nendstream")])];
+    const out = [bytes("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")], places = []; let at = out[0].length;
+    objects.forEach((o, i) => { const all = join([bytes(`${i + 1} 0 obj\n`), o, bytes("\nendobj\n")]); places.push(at); at += all.length; out.push(all); });
+    out.push(bytes(`xref\n0 6\n0000000000 65535 f \n${places.map(n => String(n).padStart(10, "0") + " 00000 n \n").join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${at}\n%%EOF`));
+    return join(out);
+  }
+  const api = { zip, pdf, sheet, wrap, crc };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.TWPackage = api;
 })(typeof self !== "undefined" ? self : this);

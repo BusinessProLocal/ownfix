@@ -1,0 +1,124 @@
+// OwnFix For Sale package (12/31, Tom): the ad for each site, and what goes on the paper. No screens in here (those are in app.js).
+// link: "yes" = the ad can hold a link. "ask" = no link, the report goes in the pictures and they ask for it. "photo" = in the pictures, and
+// the ad says nothing about going anywhere else (eBay). "words" = no link and no writing on pictures either (OfferUp).
+// Checked 12/31: eBay's links policy, OfferUp's posting rules. The others don't spell it out, so they get the careful one.
+(function (root) {
+  const SITES = [
+    { key: "post", name: "Your own Facebook post", plan: "everyday", link: "yes", size: "short", url: "https://www.facebook.com/", tip: "For your own page. The link is in it, so one tap opens your for-sale page." },
+    { key: "marketplace", name: "Facebook Marketplace", plan: "everyday", link: "ask", size: "short", url: "https://www.facebook.com/marketplace/create/vehicle", tip: "Free. Add the report picture with your car pictures." },
+    { key: "craigslist", name: "Craigslist", plan: "everyday", link: "ask", size: "short", url: "https://post.craigslist.org/", tip: "They charge $5. Add the report picture with your car pictures." },
+    { key: "offerup", name: "OfferUp", plan: "everyday", link: "words", size: "short", url: "https://offerup.com/", tip: "Leave the report picture out. They don't allow pictures with writing on them." },
+    { key: "carscom", name: "Cars.com", plan: "everyday", car: true, link: "ask", size: "long", url: "https://www.cars.com/sell/?privately", tip: "Free. Add the report picture with your car pictures." },
+    { key: "autotrader", name: "Autotrader", plan: "everyday", car: true, link: "ask", size: "long", url: "https://www.autotrader.com/sell-my-car", tip: "They charge $9, $29 or $49. Add the report picture with your car pictures." },
+    { key: "ebay", name: "eBay Motors", plan: "classic", link: "photo", size: "story", url: "https://www.ebay.com/sl/sell", tip: "eBay has its own fee. Add the report picture with your car pictures." },
+    { key: "hemmings", name: "Hemmings", plan: "classic", car: true, link: "ask", size: "story", url: "https://www.hemmings.com/", tip: "For classics. Look for Sell on their page. They have their own fee." },
+    { key: "bat", name: "Bring a Trailer", plan: "classic", car: true, link: "ask", size: "story", url: "https://bringatrailer.com/", tip: "For classics. You send it in and they pick what they take." },
+  ];
+  const num = n => Number(n).toLocaleString("en-US"), money = n => "$" + num(n);
+  const meter = j => j.endMiles != null ? j.endMiles : j.startMiles; // equipment only has the one reading
+  const day = t => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const sitesFor = (plan, gear) => SITES.filter(s => (plan === "classic" || s.plan === "everyday") && !(gear && s.car));
+  const and = list => list.length < 2 ? list.join("") : list.slice(0, -1).join(", ") + " and " + list[list.length - 1];
+  const dot = s => { s = String(s || "").trim(); return !s || /[.!?]$/.test(s) ? s : s + "."; };
+  // the same job done five times is one line in a short ad
+  function named(jobs) {
+    const seen = new Map();
+    for (const j of jobs) seen.set(j.title, (seen.get(j.title) || 0) + 1);
+    return [...seen].map(([t, n]) => { const low = (/^[A-Z][a-z]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t).replace(/, (.*)$/, " ($1)"); return n > 1 ? `${low} (${n} times)` : low; });
+  }
+  const at = (sale, gear) => sale.miles == null ? "" : `${num(sale.miles)} ${gear ? "hours" : "miles"}`;
+  function title(car, sale) { return [car.name, at(sale, car.gear), money(sale.price)].filter(Boolean).join(", "); }
+  function ad(site, { car, sale, jobs, link }) {
+    const out = [], list = jobs.slice().sort((a, b) => b.closedAt - a.closedAt), done = named(list), few = done.slice(0, 5), more = done.length - few.length;
+    out.push(title(car, sale) + ".");
+    if (site.size === "story" && sale.story) out.push(dot(sale.story));
+    if (sale.about) out.push(dot(sale.about));
+    if (site.size === "story" && sale.original) out.push("What's original: " + dot(sale.original));
+    if (sale.fix) out.push("What it needs: " + dot(sale.fix));
+    if (site.size === "short") out.push(`I did the work myself and kept a record of it: ${more ? few.join(", ") + ` and ${more} more` : and(few)}.`);
+    else out.push("I did the work myself and kept a record of it:\n" + list.slice(0, 25).map(j => `- ${j.title}, ${day(j.closedAt)}${meter(j) != null ? `, ${num(meter(j))} ${car.gear ? "hours" : "miles"}` : ""}`).join("\n") + (list.length > 25 ? `\n- and ${list.length - 25} more` : ""));
+    out.push({ yes: `See the pictures and every job: ${link}`, ask: "My OwnFix Report is in the pictures. Ask me and I'll send you the full one, with the photos and dates for every job.",
+      photo: "My OwnFix Report is in the pictures. It lists the jobs with the dates.", words: "Ask me for my OwnFix Report. It has the photos and dates for every job." }[site.link]);
+    if (sale.town) out.push(dot("Located in " + sale.town));
+    if (site.link === "yes" && sale.contact) out.push(dot(sale.contact));
+    return out.join("\n\n");
+  }
+
+  // ---------- paper: drawn on a canvas, letter size ----------
+  const INK = "#0a1c3f", RED = "#c8102e", DIM = "#41527a";
+  function lines(g, text, room) {
+    const out = []; let line = "";
+    for (let word of String(text).split(/\s+/).filter(Boolean)) {
+      while (g.measureText(word).width > room && word.length > 1) { let n = word.length - 1; while (n > 1 && g.measureText(word.slice(0, n)).width > room) n--; if (line) { out.push(line); line = ""; } out.push(word.slice(0, n)); word = word.slice(n); }
+      const next = line ? line + " " + word : word;
+      if (line && g.measureText(next).width > room) { out.push(line); line = word; } else line = next;
+    }
+    return line ? out.concat(line) : out;
+  }
+  // the biggest letters that fit in the room, on up to `max` lines. Gives back where the next thing goes.
+  function big(g, text, { x, y, room, size, max = 1, font = "Oswald", weight = 700, color = INK, least = 26 }) {
+    let list; do { g.font = `${weight} ${size}px ${font}, Arial`; list = lines(g, text, room); } while (list.length > max && (size -= 4) >= least);
+    g.fillStyle = color;
+    for (const l of list.slice(0, max)) { g.fillText(l, x, y + size); y += size * 1.22; }
+    return y;
+  }
+  function qrOn(g, qr, x, y, size) {
+    const n = qr.getModuleCount(), one = Math.floor(size / (n + 2)), all = one * (n + 2), from = x + (size - all) / 2;
+    g.fillStyle = "#fff"; g.fillRect(x, y, size, size); g.fillStyle = "#000";
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) g.fillRect(from + (c + 1) * one, y + (size - all) / 2 + (r + 1) * one, one, one);
+  }
+  const blank = (g, w, h) => { g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.textBaseline = "alphabetic"; };
+  const logoOn = (g, logo, mid, y, w) => { if (logo) g.drawImage(logo, mid - w / 2, y, w, w * logo.height / logo.width); };
+  function sign(c, { car, sale, code, qr, logo }) {
+    c.width = 1700; c.height = 2200; const g = c.getContext("2d"), mid = 850, room = 1460; blank(g, 1700, 2200); g.textAlign = "center";
+    g.strokeStyle = INK; g.lineWidth = 10; g.strokeRect(50, 50, 1600, 2100);
+    let y = big(g, "FOR SALE", { x: mid, y: 70, room, size: 330, color: RED });
+    y = big(g, car.name, { x: mid, y: y - 10, room, size: 120, max: 2 });
+    y = big(g, money(sale.price), { x: mid, y, room, size: 210 });
+    if (at(sale, car.gear)) y = big(g, at(sale, car.gear), { x: mid, y, room, size: 80, weight: 500 });
+    if (sale.contact) y = big(g, sale.contact, { x: mid, y: y + 5, room, size: 100, max: 2 });
+    const size = Math.min(700, 1950 - y - 190); qrOn(g, qr, mid - size / 2, y + 10, size);
+    y = big(g, "Scan to see every job I did on it", { x: mid, y: y + size + 10, room, size: 72 });
+    big(g, `Or go to ownfixapp.com/lookup.html and type ${code.slice(0, 4)}-${code.slice(4)}`, { x: mid, y, room, size: 42, font: "Arial", weight: 400, color: DIM });
+    logoOn(g, logo, mid, 2015, 330);
+    return c;
+  }
+  // goes in with the car pictures on sites that don't take links, so there's no web address and no QR code on it
+  function card(c, { car, sale, jobs, photos, logo }) {
+    c.width = 1200; c.height = 1500; const g = c.getContext("2d"), list = jobs.slice().sort((a, b) => b.closedAt - a.closedAt), show = list.slice(0, 9); blank(g, 1200, 1500); g.textAlign = "center";
+    logoOn(g, logo, 600, 40, 360);
+    let y = big(g, "OwnFix Report", { x: 600, y: 165, room: 1080, size: 90 });
+    y = big(g, car.name, { x: 600, y, room: 1080, size: 56, max: 2, weight: 500 });
+    y = big(g, `${list.length} job${list.length === 1 ? "" : "s"} done by the owner, ${num(photos)} photo${photos === 1 ? "" : "s"}`, { x: 600, y: y + 4, room: 1080, size: 38, font: "Arial", weight: 400, color: DIM }) + 24;
+    for (const j of show) {
+      g.fillStyle = "#c3cde0"; g.fillRect(70, y, 1060, 2);
+      g.textAlign = "left"; big(g, j.title, { x: 70, y: y + 18, room: 600, size: 40, font: "Arial" });
+      g.textAlign = "right"; big(g, `${day(j.closedAt)}${meter(j) != null ? `, ${num(meter(j))} ${car.gear ? "hrs" : "mi"}` : ""}`, { x: 1130, y: y + 20, room: 440, size: 34, font: "Arial", weight: 400, color: DIM });
+      y += 86;
+    }
+    g.textAlign = "center";
+    if (list.length > show.length) y = big(g, `and ${list.length - show.length} more`, { x: 600, y: y + 10, room: 1000, size: 38, font: "Arial", weight: 400, color: DIM });
+    g.fillStyle = INK; g.fillRect(0, 1370, 1200, 130); big(g, "Ask me for the full report", { x: 600, y: 1390, room: 1080, size: 62, color: "#fff" });
+    return c;
+  }
+  function bill(c, { car, sale }) {
+    c.width = 1700; c.height = 2200; const g = c.getContext("2d"), L = 150, R = 1550; blank(g, 1700, 2200);
+    g.textAlign = "center"; let y = big(g, "Bill of Sale", { x: 850, y: 110, room: 1400, size: 110 }) + 40; g.textAlign = "left";
+    const line = (label, value, x = L, to = R) => { g.font = "400 30px Arial"; g.fillStyle = DIM; g.fillText(label, x, y + 82); g.fillStyle = INK; g.fillRect(x, y + 48, to - x, 3); if (value) big(g, value, { x: x + 6, y: y - 6, room: to - x - 12, size: 44, font: "Arial", least: 22 }); };
+    const half = (a, b) => { line(a[0], a[1], L, 820); line(b[0], b[1], 880, R); y += 125; }, whole = (a, b) => { line(a, b); y += 125; };
+    whole("Vehicle", car.name);
+    half([car.gear ? "Serial number" : "VIN", car.vin || ""], [car.gear ? "Hours" : "Miles on it today", ""]); // written in on the day: the ad could be weeks old
+    half(["Price", ""], ["Date", ""]);
+    whole("Seller's name", ""); whole("Seller's address", ""); whole("Buyer's name", ""); whole("Buyer's address", "");
+    y += 20;
+    for (const t of [`The seller owns this ${car.gear ? "equipment" : "vehicle"} and has the right to sell it. The seller got the price above in full.`,
+      "It's sold as is, with no warranty from the seller, unless something different is written here:"]) { g.font = "400 36px Arial"; g.fillStyle = INK; for (const l of lines(g, t, R - L)) { g.fillText(l, L, y + 36); y += 50; } y += 14; }
+    y += 40; g.fillRect(L, y + 48, R - L, 3); y += 150;
+    half(["Seller signs here", ""], ["Date", ""]); half(["Buyer signs here", ""], ["Date", ""]);
+    g.font = "400 28px Arial"; g.fillStyle = DIM; y += 40;
+    for (const l of lines(g, `Make two copies, one each.${car.gear ? "" : " The title gets signed over too, and most newer vehicles need the miles written on it."} Some states have their own form, so check with yours. This is a simple form, not legal advice.`, R - L)) { g.fillText(l, L, y); y += 38; }
+    return c;
+  }
+  const api = { SITES, sitesFor, ad, title, named, money, sign, card, bill };
+  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.TWSell = api;
+})(typeof self !== "undefined" ? self : this);

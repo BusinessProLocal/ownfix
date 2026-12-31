@@ -1,0 +1,51 @@
+// The For Sale package and the extra vehicles (Tom 12/31)
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const S = require("../sell.js"), P = require("../package.js"), qrcode = require("../qr.js"), { shareReport } = require("../lookup.js");
+const read = f => fs.readFileSync(path.join(__dirname, "..", f), "utf8").replace(/\r\n/g, "\n");
+const day = n => new Date(2026, 10, n, 12).getTime(), car = { name: "2020 Acura MDX", vin: "5J8YD7H52LL001543" }, link = "https://ownfixapp.com/lookup.html#ABCD2345";
+const jobs = ["Oil change", "Front brake pads and rotors", "Oil change", "Air filter", "Spark plugs", "Coolant flush", "Wiper blades"].map((title, i) => ({ id: "j" + i, title, closedAt: day(i + 1), startMiles: 90000 + i, endMiles: 90000 + i }));
+const sale = { plan: "classic", price: 21500, miles: 98000, town: "Sanford, Maine", contact: "Call or text 207-555-0100", about: "Runs great", fix: "Small dent", story: "One owner", original: "Paint" };
+const write = (key, over = {}) => S.ad(S.SITES.find(s => s.key === key), { car, sale, jobs, link, ...over });
+
+test("only an ad that can hold a link gets one, and eBay's and OfferUp's follow their rules", () => {
+  for (const s of S.SITES) { const words = write(s.key); assert.equal(/https?:|ownfixapp|lookup/i.test(words), s.link === "yes", s.key); assert.equal(words.includes("207-555-0100"), s.link === "yes", s.key); assert.match(words, /\$21,500/); assert.match(words, /98,000 miles/); assert.match(words, /What it needs: Small dent\./); assert.match(words, /OwnFix Report|every job: https/); }
+  assert.doesNotMatch(write("ebay"), /ask me|send you/i); assert.doesNotMatch(write("offerup"), /in the pictures/); assert.match(S.SITES.find(s => s.key === "offerup").tip, /Leave the report picture out/);
+});
+test("short ads list a few jobs once each, long ones list them all with the date and miles", () => {
+  const short = write("marketplace"), long = write("carscom");
+  assert.match(short, /wiper blades, coolant flush, spark plugs, air filter, oil change \(2 times\) and 1 more\./);
+  assert.match(long, /- Oil change, Nov 1, 2026, 90,000 miles/); assert.equal(long.match(/^- /gm).length, 7);
+  assert.doesNotMatch(short, /One owner/); assert.match(write("bat"), /One owner\.[\s\S]*What's original: Paint\./);
+  for (const s of S.SITES) assert.doesNotMatch(write(s.key, { sale: { price: 5 } }), /undefined|null|NaN/);
+});
+test("Everyday and Classic get their own sites, and a mower isn't sent to a car site", () => {
+  assert.deepEqual(S.sitesFor("everyday").map(s => s.key), ["post", "marketplace", "craigslist", "offerup", "carscom", "autotrader"]);
+  assert.equal(S.sitesFor("classic").length, 9); assert.deepEqual(S.sitesFor("classic", true).map(s => s.key), ["post", "marketplace", "craigslist", "offerup", "ebay"]);
+});
+test("the report picture has no web address or QR code on it, and the sign has both", () => {
+  const src = read("sell.js"), card = src.slice(src.indexOf("function card("), src.indexOf("function bill(")), sign = src.slice(src.indexOf("function sign("), src.indexOf("function card("));
+  assert.doesNotMatch(card, /ownfixapp|qrOn/); assert.match(sign, /qrOn/); assert.match(sign, /ownfixapp\.com/);
+  const qr = qrcode(0, "M"); qr.addData(link); qr.make(); assert.ok(qr.getModuleCount() >= 25);
+});
+test("the printed page is a PDF with one letter page, and its map of itself is right", () => {
+  const pdf = Buffer.from(P.sheet({ w: 10, h: 10, jpeg: new Uint8Array([255, 216, 1, 2]) })).toString("latin1"), at = Number(/startxref\n(\d+)/.exec(pdf)[1]);
+  assert.equal(pdf.slice(at, at + 4), "xref"); pdf.slice(at).match(/^\d{10} 00000 n/gm).forEach((row, i) => assert.ok(pdf.slice(parseInt(row, 10)).startsWith(`${i + 1} 0 obj`)));
+});
+test("the for-sale page has the price, pictures and jobs, and nothing typed can put code on it", () => {
+  const report = { thing: car.name, madeAt: day(9), sale: { ...sale, about: "<img src=x onerror=alert(1)>", pics: [0, 1] }, jobs: [{ title: "Oil change", vehicle: car.name, vin: car.vin, startedAt: day(1), closedAt: day(1), startMiles: 1, endMiles: 1, has: {}, times: [], files: [], pictures: 0, clips: 0, tools: [], notes: "" }] };
+  const html = shareReport(report, "ABCD2345");
+  assert.match(html, /\$21,500/); assert.match(html, /tel:2075550100/); assert.match(html, /shared\/ABCD2345\/1"/); assert.match(html, /OwnFix isn't part of the sale/); assert.ok(!html.includes("<img src=x"));
+  assert.doesNotMatch(shareReport({ ...report, sale: undefined }, "ABCD2345"), /For sale|isn't part of the sale/);
+});
+test("nobody sees a price until sales are turned on, and the test version never charges", () => {
+  const app = read("app.js");
+  assert.match(app, /on: \(\) => localStorage\.getItem\("tw_try"\) === "1"/); assert.match(app, /Buy\.on\(\) && !v\.any \? `<button class="btn navy" onclick="App\.sell\(\)"/); assert.match(app, /if \(!this\.on\(\)\) return false;/);
+  assert.match(read("privacy.html"), /For-sale pages/);
+});
+test("every site's note is in Spanish and French", () => {
+  const { es, fr } = require("../lang.js").WORDS;
+  for (const s of S.SITES) for (const w of [es, fr]) assert.ok(s.tip in w, s.tip);
+});

@@ -110,9 +110,11 @@ test("the pages Google Play needs are there, and privacy tells about the GPS sta
 test("it's called the OwnFix Report everywhere (Tom 12/24)", () => assert.doesNotMatch(read("app.js").replace(/^\s*\/\/.*$/gm, ""), /service record/i));
 test("two vehicles: each has its own picture, and jobs, miles and the report go by the picked one (Tom 12/24)", () => {
   const app = read("app.js"), sync = read("sync.js");
-  assert.match(app, /CAR_KEYS = \["tw_vehicle", "tw_vehicle2"\], CAR_PHOTOS = \["vehicle-photo", "vehicle-photo-2"\]/); // the first car stays where it always was
+  const [keys, pics] = new Function(app.match(/const CAR_MAX = .*/)[0] + "; return [CAR_KEYS, CAR_PHOTOS]")(); // the first two stay where they always were
+  assert.deepEqual([keys.slice(0, 3), pics.slice(0, 3), keys.length], [["tw_vehicle", "tw_vehicle2", "tw_vehicle3"], ["vehicle-photo", "vehicle-photo-2", "vehicle-photo-3"], 10]);
   assert.match(app, /function vehicle\(\) \{ return cars\(\)\[carOn\(\)\]; \}/);
-  assert.match(sync, /path: "\/vehicle\/2"/);
+  const cars = new Function(sync.match(/const CARS = .*/)[0] + "\nreturn CARS")();
+  assert.deepEqual(cars.map(c => c.pic), pics); assert.deepEqual(cars.slice(0, 3).map(c => [c.field, c.path]), [["vehicle", "/vehicle"], ["vehicle2", "/vehicle/2"], ["vehicle3", "/vehicle/3"]]);
 });
 test("Google's proof that Tom owns the site stays put (12/24)", () => assert.equal(read("google9faed1327c75dd05.html").trim(), "google-site-verification: google9faed1327c75dd05.html"));
 
@@ -133,7 +135,7 @@ test("nothing closes the door on VIN reports or Auto Advocate, and the VIN looku
 test("anything you drive on the road goes by its VIN; trailers and things you haul aren't offered there (Tom 12/26)", () => {
   const app = read("app.js");
   assert.match(app, /"Car, truck, motorcycle or motorhome"/);
-  assert.doesNotMatch(app, /\bRVs?\b|trailer/i);
+  assert.doesNotMatch(app.replace(/Bring a Trailer/g, ""), /\bRVs?\b|trailer/i); // that one is a website
 });
 test("a house gets a house number photo (Tom 12/26)", () => {
   const app = read("app.js");
@@ -214,7 +216,7 @@ test("the record says if there was enough time to do the job, and never judges o
 
 test("a new job starts with what you're working on, and adding one there goes right on to the job (Tom 12/26)", () => {
   const fs = require("node:fs"), path = require("node:path"), app = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8"), html = fs.readFileSync(path.join(__dirname, "../index.html"), "utf8");
-  assert.equal(app.split('onclick="App.newJob()"').length, 1); assert.match(app, /What are you working on\?/); assert.match(app, /if \(second && cars\(\)\[0\] && cars\(\)\[1\]\) return/);
+  assert.equal(app.split('onclick="App.newJob()"').length, 1); assert.match(app, /What are you working on\?/); assert.match(app, /if \(second && isFull\(\)\) return/);
   assert.equal((html.match(/^  \.pick \{/gm) || []).length, 1, "the job list and the photo boxes on a report have their own looks");
 });
 
