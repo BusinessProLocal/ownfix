@@ -73,7 +73,7 @@
   }
   // ---- 12/31 (Tom): a for-sale page. The pictures and price on top, then every job under it ----
   function saleTop(report, code) {
-    const s = report.sale, gear = report.jobs.some(j => j.gear && !j.quick), phone = (/(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}/.exec(s.contact || "") || [""])[0], tel = phone.replace(/\D/g, "");
+    const s = { ...report.sale, contact: C.dashed(report.sale.contact) }, gear = report.jobs.some(j => j.gear && !j.quick), phone = (/(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}/.exec(s.contact || "") || [""])[0], tel = phone.replace(/\D/g, "");
     const more = [["What's good about it", s.about], ["What it needs", s.fix], ["Its story", s.story], ["What's original", s.original]].filter(([, words]) => words);
     return `<section class="car sale"><h2>For sale</h2><b class="thing">${esc(report.thing)}</b><strong class="price">$${num(s.price)}</strong>${s.miles != null ? `<p>${num(s.miles)} ${gear ? "hours" : "miles"}</p>` : ""}${s.town ? `<p translate="no">${esc(s.town)}</p>` : ""}
       ${s.contact ? `<p class="reach" translate="no">${esc(s.contact)}</p>` : ""}${tel ? `<div class="two"><a class="check" href="tel:${tel}">Call</a><a class="check" href="sms:${tel}">Text</a></div>` : ""}</section>

@@ -3,6 +3,7 @@
 // the ad says nothing about going anywhere else (eBay). "words" = no link and no writing on pictures either (OfferUp).
 // Checked 12/31: eBay's links policy, OfferUp's posting rules. The others don't spell it out, so they get the careful one.
 (function (root) {
+  const { dashed } = typeof module !== "undefined" && module.exports ? require("./checks.js") : root.TWChecks;
   const SITES = [
     { key: "post", name: "Your own Facebook post", plan: "everyday", link: "yes", size: "short", url: "https://www.facebook.com/", tip: "For your own page. The link is in it, so one tap opens your for-sale page." },
     { key: "marketplace", name: "Facebook Marketplace", plan: "everyday", link: "ask", size: "short", url: "https://www.facebook.com/marketplace/create/vehicle", tip: "Free. Add the report picture with your car pictures." },
@@ -41,7 +42,7 @@
     out.push({ yes: `See the pictures and every job: ${link}`, ask: "My OwnFix Report is in the pictures. Ask me and I'll send you the full one, with the photos and dates for every job.",
       photo: "My OwnFix Report is in the pictures. It lists the jobs with the dates.", words: "Ask me for my OwnFix Report. It has the photos and dates for every job." }[site.link]);
     if (sale.town) out.push(dot("Located in " + sale.town));
-    if (site.link === "yes" && sale.contact) out.push(dot(sale.contact));
+    if (site.link === "yes" && sale.contact) out.push(dot(dashed(sale.contact)));
     return out.join("\n\n");
   }
 
@@ -68,6 +69,17 @@
     g.fillStyle = "#fff"; g.fillRect(x, y, size, size); g.fillStyle = "#000";
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) g.fillRect(from + (c + 1) * one, y + (size - all) / 2 + (r + 1) * one, one, one);
   }
+  const PHONE = "M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z";
+  // how to reach them, with a phone in front when there's a number in it
+  function reach(g, words, { x, y, room, size }) {
+    const text = dashed(words), icon = /\d{3}-\d{3}-\d{4}/.test(text) ? 1.2 : 0; let list;
+    do { g.font = `700 ${size}px Oswald, Arial`; list = lines(g, text, room - icon * size); } while (list.length > (size > 64 ? 1 : 2) && (size -= 4) >= 26);
+    list = list.slice(0, 2);
+    const from = x - (g.measureText(list[0]).width + icon * size) / 2; g.fillStyle = INK;
+    if (icon) { g.save(); g.fillStyle = RED; g.translate(from - size * 0.08, y + size * 0.1); g.scale(size * 1.05 / 24, size * 1.05 / 24); g.fill(new Path2D(PHONE)); g.restore(); }
+    list.forEach((l, i) => { g.fillText(l, x + (i ? 0 : icon * size / 2), y + size); y += size * 1.22; });
+    return y;
+  }
   const blank = (g, w, h) => { g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.textBaseline = "alphabetic"; };
   const logoOn = (g, logo, mid, y, w) => { if (logo) g.drawImage(logo, mid - w / 2, y, w, w * logo.height / logo.width); };
   function sign(c, { car, sale, code, qr, logo }) {
@@ -77,7 +89,7 @@
     y = big(g, car.name, { x: mid, y: y - 10, room, size: 120, max: 2 });
     y = big(g, money(sale.price), { x: mid, y, room, size: 210 });
     if (at(sale, car.gear)) y = big(g, at(sale, car.gear), { x: mid, y, room, size: 80, weight: 500 });
-    if (sale.contact) y = big(g, sale.contact, { x: mid, y: y + 5, room, size: 100, max: 2 });
+    if (sale.contact) y = reach(g, sale.contact, { x: mid, y: y + 5, room, size: 100 });
     const specs = sale.specs || [];
     if (specs.length) { // like the sticker on a new one: the breakdown on the left, the code on the right
       const size = Math.min(600, 1950 - y - 190), step = Math.min(92, size / specs.length); y += 14;

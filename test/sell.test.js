@@ -84,3 +84,11 @@ test("the sign opens full screen, with copy, print and save up top (Tom 12/31)",
   assert.match(app, /2\. Window sign[\s\S]{0,300}viewPaper\('sign'\)">View the sign/); assert.match(full, />Close<[\s\S]*>Copy<[\s\S]*>Print<[\s\S]*>Save</);
   assert.match(read("index.html"), /\.fullpaper \{ position:absolute; inset:0;/);
 });
+test("a phone number always has its dashes, and the sign puts a phone in front of it (Tom 12/31)", () => {
+  const { dashed } = require("../checks.js");
+  for (const x of ["2075550100", "(207) 555-0100", "207 555 0100", "207.555.0100", "+1 207 555 0100", "1-207-555-0100", "12075550100", "207-555-0100"]) assert.equal(dashed("Call or text " + x), "Call or text 207-555-0100", x);
+  for (const x of ["", "me@email.com", "Unit 12345678901234", "Ask for Dan at the shop"]) assert.equal(dashed(x), x); assert.equal(dashed("2075550100 or 2075550199"), "207-555-0100 or 207-555-0199");
+  assert.match(write("post", { sale: { ...sale, contact: "Text 2075550100" } }), /Text 207-555-0100\./);
+  assert.match(shareReport({ thing: "x", madeAt: 1, sale: { price: 5, pics: [], contact: "2075550100" }, jobs: [] }, "ABCD2345"), />207-555-0100<[\s\S]*tel:2075550100/);
+  const src = read("sell.js"); assert.match(src.slice(src.indexOf("function sign("), src.indexOf("function card(")), /reach\(g, sale\.contact/);
+});

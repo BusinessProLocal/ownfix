@@ -2231,6 +2231,7 @@ ${body}</main></body></html>`;
         <button class="switch ${sale.receipts ? "on" : ""}" role="switch" aria-checked="${!!sale.receipts}" onclick="App.saleReceipts()"><b>Show receipts</b><span>${sale.receipts ? "On" : "Off"}</span><i></i></button>${sale.receipts ? `<p class="note" style="margin:8px 0 0">Make sure none of them show a card number.</p>` : ""}</div>`}
       <button class="btn gold" onclick="${up ? "App.saveSale()" : "App.makeSale()"}">${up ? "Save the changes" : "Make my package"}</button>`;
     for (const el of document.querySelectorAll("[data-sale]")) el.oninput = () => this.keepSale();
+    $("sale-contact").onchange = e => { e.target.value = C.dashed(e.target.value); this.keepSale(); };
     this.keepSale(); scrollTo(0, 0);
   },
   // the pictures for the ad: the same on the page they fill in and on number 3 of the package
