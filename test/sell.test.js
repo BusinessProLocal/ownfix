@@ -53,3 +53,11 @@ test("ad pictures can come from the phone's photos, but a job's photos never can
   const app = read("app.js"), add = app.slice(app.indexOf("async addSalePics("), app.indexOf("async dropSalePic("));
   assert.equal(app.split('accept = "image/').length, 2, "one place only"); assert.match(add, /kind: "sale"/); assert.match(add, /drawImage/); assert.doesNotMatch(add, /blob: f\b/, "never the file itself: its location would go along");
 });
+test("sites light up and turn off, and one button goes through the lit ones (Tom 12/31)", () => {
+  const app = read("app.js"), code = app.slice(app.indexOf("  litSites() {"), app.indexOf("  showSites() {")).replace(/^  \/\/.*$/gm, "");
+  let sale = { plan: "everyday", posted: { craigslist: 5 } };
+  const o = new Function("vehicle", "Sales", "S4", `return { ${code} showSites() {} }`)(() => ({}), { get: () => sale, set: (v, x) => { sale = x; } }, S), lit = () => o.litSites().map(x => x.key);
+  o.flipSite("craigslist"); o.flipSite("marketplace"); assert.deepEqual(lit(), ["marketplace", "craigslist"]); assert.deepEqual(sale.posted, {}, "lit again means post it again");
+  o.flipSite("craigslist"); assert.deepEqual(lit(), ["marketplace"]); o.flipSite("ebay"); assert.deepEqual(lit(), ["marketplace"], "a Classic site doesn't count on Everyday");
+  assert.match(read("index.html"), /\.site\[aria-pressed=true\] \{[^}]*box-shadow/);
+});

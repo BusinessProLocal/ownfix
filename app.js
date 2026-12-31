@@ -2283,12 +2283,13 @@ ${body}</main></body></html>`;
       <div class="card"><h2>1. Your for-sale page</h2><p class="note">Your pictures, your price and every job. Send it to anybody.</p><button class="btn gold" onclick="App.sendSale()">Send the link</button><a class="btn ghost" href="${link}" target="_blank" rel="noopener">See it</a></div>
       <div class="card"><h2>2. Window sign</h2><p class="note">They scan it and your page opens.</p><button class="btn gold" onclick="App.salePaper('sign')">Print the sign</button></div>
       <div class="card"><h2>3. Pictures for your ads</h2><p class="note">Your pictures, and one of your report. Save them before you start your ads.</p><button class="btn gold" onclick="App.salePics()">Save them to my phone</button></div>
-      <div class="card"><h2>4. Your ads</h2><p class="note">Tap one. We copy your ad and open the site. Hold your finger in their box and tap Paste.</p>
-        ${sites.map(s => `<div class="codeline"><button class="btn navy" onclick="App.saleAd('${s.key}')">${s.name}</button><small>${s.tip}</small></div>`).join("")}</div>
+      <div class="card"><h2>4. Your ads</h2><p class="note">Tap where you want to sell it. Tap it again to turn it off.</p>
+        <div class="sites">${sites.map(x => `<button class="site" id="site-${x.key}" aria-pressed="false" onclick="App.flipSite('${x.key}')">${x.name}<small></small></button>`).join("")}</div>
+        <button class="btn gold" id="postAds" onclick="App.postAds()"></button></div>
       <div class="card"><h2>5. Bill of sale</h2><p class="note">For when somebody says yes. Write in the price, the date and both names.</p><button class="btn gold" onclick="App.salePaper('bill')">Print it</button></div>
       <button class="btn navy" onclick="App.saleForm()">Change my price or words</button>
       <button class="btn ghost" onclick="App.sold()">I sold it</button>`;
-    scrollTo(0, 0);
+    this.showSites(); scrollTo(0, 0);
   },
   async sendSale() {
     const v = vehicle(), sale = Sales.get(v), link = this.saleLink(sale.code);
@@ -2297,12 +2298,39 @@ ${body}</main></body></html>`;
     await pop({ title: ok ? "Link copied" : "Copy this link", text: esc(link) });
   },
   async saleJobs(sale) { const jobs = []; for (const id of sale.jobIds || []) { const j = await DB.get("jobs", id); if (j) jobs.push(j); } return jobs; },
-  async saleAd(key) {
-    const sale = Sales.get(vehicle()), site = S4.SITES.find(s => s.key === key), words = S4.ad(site, { car: this.saleCar(), sale, jobs: await this.saleJobs(sale), link: this.saleLink(sale.code) });
-    const r = await pop({ title: site.name, body: `<textarea id="adWords" translate="no" aria-label="Your ad" style="height:42vh">${esc(words)}</textarea>`, text: "Here's your ad. Change anything you want.", buttons: [{ text: "Copy it and open the site", cls: "gold", value: "go" }, { text: "Just copy it", cls: "navy", value: "copy" }, { text: "Back", cls: "ghost", value: "" }] });
-    if (!r.value) return;
-    try { await navigator.clipboard.writeText($("adWords").value); } catch (e) { $("adWords").select(); document.execCommand("copy"); }
-    if (r.value === "go") window.open(site.url, "_blank", "noopener"); else await pop({ title: "Ad copied", text: "Hold your finger in the box where it goes, then tap Paste." });
+  // 12/31 (Tom): "You click Craigslist and it lights up, and you click it again and it turns off the glow." Then one button goes through the lit ones.
+  litSites() { const v = vehicle(), sale = Sales.get(v), on = sale.sites || []; return S4.sitesFor(sale.plan, v.gear).filter(x => on.includes(x.key)); },
+  flipSite(key) {
+    const v = vehicle(), sale = Sales.get(v), on = new Set(sale.sites || []), posted = { ...sale.posted };
+    if (on.has(key)) on.delete(key); else { on.add(key); delete posted[key]; } // lit again = do it again
+    Sales.set(v, { ...sale, sites: [...on], posted }); this.showSites();
+  },
+  showSites() {
+    const sale = Sales.get(vehicle()), on = sale.sites || [], posted = sale.posted || {}, left = this.litSites().filter(x => !posted[x.key]).length;
+    for (const b of document.querySelectorAll(".site")) { const key = b.id.slice(5); b.setAttribute("aria-pressed", on.includes(key)); b.querySelector("small").textContent = on.includes(key) && posted[key] ? "\u2713 Posted" : ""; }
+    $("postAds").textContent = !on.length ? "Pick a site first" : !left ? "All posted" : left === 1 ? "Post my ad" : `Post my ${left} ads`;
+    $("postAds").disabled = !left;
+  },
+  // One at a time: copy the ad, open the site, and ask when they come back. The sites make the owner tap Post, so that part is theirs.
+  async postAds() {
+    const v = vehicle(), jobs = await this.saleJobs(Sales.get(v)), list = this.litSites().filter(x => !(Sales.get(v).posted || {})[x.key]);
+    for (const [n, site] of list.entries()) {
+      const sale = Sales.get(v), words = S4.ad(site, { car: this.saleCar(), sale, jobs, link: this.saleLink(sale.code) });
+      let text = words, opened = false;
+      while (true) {
+        const r = await pop({ title: site.name, text: `${list.length > 1 ? `<b>${n + 1} of ${list.length}</b><br>` : ""}${opened ? "Did you post it?" : esc(site.tip)}`, body: opened ? "" : `<textarea id="adWords" translate="no" aria-label="Your ad" style="height:36vh">${esc(text)}</textarea>`,
+          buttons: opened ? [{ text: n + 1 < list.length ? "Yes, next one" : "Yes, it's posted", cls: "gold", value: "yes" }, { text: "Open it again", cls: "navy", value: "again" }, ...(n + 1 < list.length ? [{ text: "Skip this one", cls: "ghost", value: "skip" }] : []), { text: "Stop here", cls: "ghost", value: "" }]
+            : [{ text: "Copy my ad and open it", cls: "gold", value: "go" }, ...(n + 1 < list.length ? [{ text: "Skip this one", cls: "ghost", value: "skip" }] : []), { text: "Stop here", cls: "ghost", value: "" }] });
+        if (!r.value) return this.showSites();
+        if (r.value === "skip") break;
+        if (r.value === "yes") { const now = Sales.get(v); Sales.set(v, { ...now, posted: { ...now.posted, [site.key]: Date.now() } }); this.showSites(); break; }
+        if (r.value === "again") { opened = false; continue; }
+        text = $("adWords").value;
+        try { await navigator.clipboard.writeText(text); } catch (e) { $("adWords").select(); document.execCommand("copy"); }
+        window.open(site.url, "_blank", "noopener"); opened = true;
+      }
+    }
+    this.showSites();
   },
   async saleLogo() { try { return await createImageBitmap(await (await fetch("logo-print.jpg?v=1")).blob()); } catch (e) { return null; } },
   async saleCard(sale) { return S4.card(document.createElement("canvas"), { car: this.saleCar(), sale, jobs: await this.saleJobs(sale), photos: sale.shots || 0, logo: await this.saleLogo() }); },

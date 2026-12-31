@@ -1173,7 +1173,20 @@
       "Some didn't open": "Algunas no se abrieron",
       "{0} picture{1} couldn't be added. Try a different one, or take it with the camera.": "No se pudo agregar {0} foto{1}. Prueba otra, o tómala con la cámara.",
       "That's 30 pictures": "Ya son 30 fotos",
-      "That's the most an ad can hold. Take one out to add another.": "Es lo máximo que cabe en un anuncio. Quita una para agregar otra."
+      "That's the most an ad can hold. Take one out to add another.": "Es lo máximo que cabe en un anuncio. Quita una para agregar otra.",
+      "Tap where you want to sell it. Tap it again to turn it off.": "Toca dónde quieres venderlo. Toca otra vez para apagarlo.",
+      "Pick a site first": "Primero elige un sitio",
+      "All posted": "Todos publicados",
+      "Post my ad": "Publicar mi anuncio",
+      "Post my {0} ads": "Publicar mis {0} anuncios",
+      "✓ Posted": "✓ Publicado",
+      "Did you post it?": "¿Lo publicaste?",
+      "Yes, next one": "Sí, el siguiente",
+      "Yes, it's posted": "Sí, está publicado",
+      "Open it again": "Abrirlo otra vez",
+      "Skip this one": "Saltar este",
+      "Stop here": "Parar aquí",
+      "Copy my ad and open it": "Copiar mi anuncio y abrirlo"
     },
     fr: {
       "Starting odometer": "Kilométrage de départ",
@@ -2346,7 +2359,20 @@
       "Some didn't open": "Certaines ne se sont pas ouvertes",
       "{0} picture{1} couldn't be added. Try a different one, or take it with the camera.": "{0} photo{1} n'a pas pu être ajoutée. Essayez-en une autre, ou prenez-la avec l'appareil photo.",
       "That's 30 pictures": "Ça fait 30 photos",
-      "That's the most an ad can hold. Take one out to add another.": "C'est le maximum pour une annonce. Retirez-en une pour en ajouter une autre."
+      "That's the most an ad can hold. Take one out to add another.": "C'est le maximum pour une annonce. Retirez-en une pour en ajouter une autre.",
+      "Tap where you want to sell it. Tap it again to turn it off.": "Touchez où vous voulez le vendre. Touchez encore pour l'éteindre.",
+      "Pick a site first": "Choisissez d'abord un site",
+      "All posted": "Tout est publié",
+      "Post my ad": "Publier mon annonce",
+      "Post my {0} ads": "Publier mes {0} annonces",
+      "✓ Posted": "✓ Publiée",
+      "Did you post it?": "L'avez-vous publiée ?",
+      "Yes, next one": "Oui, la suivante",
+      "Yes, it's posted": "Oui, c'est publié",
+      "Open it again": "L'ouvrir encore",
+      "Skip this one": "Passer celle-ci",
+      "Stop here": "Arrêter ici",
+      "Copy my ad and open it": "Copier mon annonce et l'ouvrir"
     }
   };
   if (typeof module !== "undefined" && module.exports) module.exports = WORDS; else root.TWWords = WORDS;
