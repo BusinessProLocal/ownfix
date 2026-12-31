@@ -84,12 +84,7 @@
       return x.success ? x : null;
     } catch (e) { return null; }
   }
-  // whatever got copied along with it, pull out the VIN or the code
-  function pasted(t) {
-    const s = String(t || "").toUpperCase(), vin = s.match(/(?:^|[^A-Z0-9])([A-HJ-NPR-Z0-9]{17})(?![A-Z0-9])/), code = s.match(/(?:^|[^A-Z0-9])([2-9A-HJKMNP-Z]{4}-?[2-9A-HJKMNP-Z]{4})(?![A-Z0-9])/);
-    return vin ? vin[1] : code ? code[1] : s.replace(/\s+/g, " ").trim().slice(0, 25);
-  }
-  if (typeof module !== "undefined" && module.exports) { module.exports = { results, shareReport, pasted }; return; }
+  if (typeof module !== "undefined" && module.exports) { module.exports = { results, shareReport }; return; }
   const $ = id => document.getElementById(id), say = t => { $("msg").textContent = t; };
   $("form").addEventListener("submit", async e => {
     e.preventDefault();
@@ -106,12 +101,6 @@
       else { const facts = await asked; say(""); $("out").innerHTML = results(out, facts); $("out").scrollIntoView({ behavior: "smooth" }); }
     } catch (err) { say("Couldn't reach OwnFix. Check your signal and try again."); }
     $("go").disabled = false;
-  });
-  // 12/31 (Tom): "I could not paste in the look up vin box." One tap, no holding a finger on the box
-  const PASTE_HELP = "Your phone didn't let us paste. Hold your finger on the box, then tap Paste.";
-  $("paste").addEventListener("click", async () => {
-    let t = ""; try { t = await navigator.clipboard.readText(); } catch (e) { $("vin").focus(); return say(PASTE_HELP); }
-    const got = pasted(t); if (!got) return say("There's nothing copied to paste yet."); $("vin").value = got; say("");
   });
   async function openCode(code) {
     if (code.length !== 8) return say(code ? `A share code is 8 letters and numbers, and a VIN is 17. You typed ${code.length}.` : "Type a share code or a VIN first.");
