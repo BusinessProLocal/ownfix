@@ -35,6 +35,7 @@
     if (sale.about) out.push(dot(sale.about));
     if (site.size === "story" && sale.original) out.push("What's original: " + dot(sale.original));
     if (sale.fix) out.push("What it needs: " + dot(sale.fix));
+    if (site.size !== "short" && (sale.specs || []).length) out.push(sale.specs.map(([a, b]) => `${a}: ${b}`).join("\n"));
     if (site.size === "short") out.push(`I did the work myself and kept a record of it: ${more ? few.join(", ") + ` and ${more} more` : and(few)}.`);
     else out.push("I did the work myself and kept a record of it:\n" + list.slice(0, 25).map(j => `- ${j.title}, ${day(j.closedAt)}${meter(j) != null ? `, ${num(meter(j))} ${car.gear ? "hours" : "miles"}` : ""}`).join("\n") + (list.length > 25 ? `\n- and ${list.length - 25} more` : ""));
     out.push({ yes: `See the pictures and every job: ${link}`, ask: "My OwnFix Report is in the pictures. Ask me and I'll send you the full one, with the photos and dates for every job.",
@@ -77,8 +78,17 @@
     y = big(g, money(sale.price), { x: mid, y, room, size: 210 });
     if (at(sale, car.gear)) y = big(g, at(sale, car.gear), { x: mid, y, room, size: 80, weight: 500 });
     if (sale.contact) y = big(g, sale.contact, { x: mid, y: y + 5, room, size: 100, max: 2 });
+    const specs = sale.specs || [];
+    if (specs.length) { // like the sticker on a new one: the breakdown on the left, the code on the right
+      const size = Math.min(600, 1950 - y - 190), step = Math.min(92, size / specs.length); y += 14;
+      g.textAlign = "left";
+      specs.forEach(([label, value], i) => { const at = y + i * step; big(g, label, { x: 120, y: at, room: 220, size: 34, font: "Arial", weight: 400, color: DIM }); big(g, value, { x: 350, y: at - 4, room: 570, size: 42, font: "Arial", least: 20 }); g.fillStyle = "#c3cde0"; if (i < specs.length - 1) g.fillRect(120, at + step - 18, 800, 2); });
+      g.textAlign = "center"; qrOn(g, qr, 1580 - size, y - 4, size); y += size - 10;
+      y = big(g, "Scan to see every job I did on it", { x: mid, y: y + 10, room, size: 72 });
+    } else {
     const size = Math.min(700, 1950 - y - 190); qrOn(g, qr, mid - size / 2, y + 10, size);
     y = big(g, "Scan to see every job I did on it", { x: mid, y: y + size + 10, room, size: 72 });
+    }
     big(g, `Or go to ownfixapp.com/lookup.html and type ${code.slice(0, 4)}-${code.slice(4)}`, { x: mid, y, room, size: 42, font: "Arial", weight: 400, color: DIM });
     logoOn(g, logo, mid, 2015, 330);
     return c;

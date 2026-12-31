@@ -72,3 +72,10 @@ test("number 3 opens the camera or the phone's photos, the camera stays open, an
   assert.match(app, /picsPanel\(pics\) \{[\s\S]{0,500}App\.salePic\(\)[\s\S]{0,120}App\.pickSalePics\(\)/); assert.match(many, /await save\(/); assert.doesNotMatch(many, /review\(/);
   assert.doesNotMatch(app.slice(app.indexOf("  async sendSalePics() {"), app.indexOf("  // 12/31 (Tom): \"It doesn't really matter")), /shareCode/);
 });
+test("the breakdown from the VIN is on the for-sale page, the sign and the long ads (Tom 12/31)", () => {
+  const C = require("../checks.js"), { builtHtml } = require("../lookup.js"), mdx = { trim: "Sport Hybrid", body: "SUV", engine: "3.0L V6, 257 hp", drive: "AWD", trans: "7-speed dual clutch", built: "East Liberty, Ohio" }, specs = C.carRows(mdx);
+  assert.deepEqual(specs.map(x => x[0]), ["Trim", "Body", "Engine", "Drive", "Transmission", "Built in"]); assert.deepEqual(C.carRows(null), []);
+  for (const s of S.SITES) assert.equal(/Engine: 3\.0L V6, 257 hp/.test(write(s.key, { sale: { ...sale, specs } })), s.size !== "short", s.key);
+  const html = builtHtml(mdx, car.vin); assert.match(html, /7-speed dual clutch/); assert.match(html, /doesn't list every option/); assert.equal(builtHtml({ ...mdx, typo: true }, car.vin), "", "a VIN that doesn't add up could be another car");
+  assert.match(shareReport({ thing: "x", madeAt: 1, sale: { price: 5, pics: [] }, jobs: [] }, "ABCD2345"), /id="built"/);
+});

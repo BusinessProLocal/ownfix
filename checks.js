@@ -280,7 +280,9 @@
 
   // a short number for a report. Same job, same number every time.
   function reportNo(id) { let h = 2166136261; for (const ch of String(id)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; return "OF-" + h.toString(36).toUpperCase().padStart(7, "0"); }
-  const api = { reportNo, bestVin, sharpness, numbersSharp, readable, placeStamp, SHARP, HOUSE_SAFETY, AMAZON_TAG, SAFETY, GEAR_SAFETY, serialCheck, findSerial, needs, missingKinds, sameCar, grade, bigJump, odometerCheck, milesMatcher, lastKnownMiles, keyOf, vinCheckDigitOk, findVins, vinCheck, amazonLink, toolsUsedBefore };
+  // 12/31 (Tom): "the breakdown of the whole car. You have the VIN number." The same list on the lookup, the for-sale page, the sign and the ads.
+  const carRows = car => !car ? [] : [["Trim", car.trim], ["Body", car.body], ["Engine", car.engine], ["Fuel", car.fuel], ["Drive", car.drive], ["Transmission", car.trans], ["Built in", car.built]].filter(([, v]) => v);
+  const api = { carRows, reportNo, bestVin, sharpness, numbersSharp, readable, placeStamp, SHARP, HOUSE_SAFETY, AMAZON_TAG, SAFETY, GEAR_SAFETY, serialCheck, findSerial, needs, missingKinds, sameCar, grade, bigJump, odometerCheck, milesMatcher, lastKnownMiles, keyOf, vinCheckDigitOk, findVins, vinCheck, amazonLink, toolsUsedBefore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.TWChecks = api;
 })(typeof self !== "undefined" ? self : this);

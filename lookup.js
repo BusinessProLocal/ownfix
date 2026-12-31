@@ -24,7 +24,7 @@
   function factsHtml(facts, vin) {
     const { car, recalls } = facts;
     if (!car) return `<section><h2>We couldn't find this vehicle</h2><p>The government's list doesn't have this VIN. Check it for a typo. Very old vehicles and ones built for other countries often aren't on it.</p></section>`;
-    const rows = [["Trim", car.trim], ["Body", car.body], ["Engine", car.engine], ["Fuel", car.fuel], ["Drive", car.drive], ["Transmission", car.trans], ["Built in", car.built]].filter(([, v]) => v);
+    const rows = C.carRows(car);
     const check = `<a class="check" href="https://www.nhtsa.gov/recalls?vymm=${encodeURIComponent(vin)}" target="_blank" rel="noopener">Check this exact VIN for free</a>`;
     const one = r => `<details class="recall"><summary><b>${esc(r.part || "Safety recall")}</b>${r.on ? `<span>Issued ${esc(shortDay(r.on))}</span>` : ""}</summary>
         <p>${esc(r.what)}</p>
@@ -79,6 +79,7 @@
       ${s.contact ? `<p class="reach" translate="no">${esc(s.contact)}</p>` : ""}${tel ? `<div class="two"><a class="check" href="tel:${tel}">Call</a><a class="check" href="sms:${tel}">Text</a></div>` : ""}</section>
       ${s.pics.length ? `<section><div class="pics sale">${s.pics.map((n, i) => `<figure><button type="button" class="pic" data-pic="${Number(n)}" aria-label="Picture ${i + 1}, see it bigger"><img src="${fileUrl(code, n)}" alt="Picture ${i + 1}"${i > 3 ? ` loading="lazy"` : ""}></button></figure>`).join("")}</div></section>` : ""}
       ${more.length ? `<section>${more.map(([t, words]) => `<h3>${t}</h3><p class="notes" translate="no">${esc(words)}</p>`).join("")}</section>` : ""}
+      <div id="built"></div>
       <section class="car"><h2>The work the owner did</h2><p>${report.jobs.length} finished job${report.jobs.length === 1 ? "" : "s"}, with the photos and dates.</p><button type="button" class="plain" id="print">Print or save it</button></section>`;
   }
   function shareReport(report, code) {
@@ -88,13 +89,18 @@
       ${jobs.map(j => shareJob(j, code)).join("")}
       <section><h2>Good to know</h2><p>The owner did this work and took the photos and videos with the camera inside the OwnFix app. The app stamps the date and time.${any ? " It checks the VIN and miles against the photos." : ""} We don't inspect anything, and there may be other work that isn't here.</p>${report.sale ? `<p>The seller wrote the price and the ad, and picked the pictures at the top. OwnFix isn't part of the sale. See the vehicle and check the title before you pay anybody.</p>` : ""}</section>`;
   }
+  // 12/31 (Tom): the factory breakdown on a for-sale page, read off the VIN
+  function builtHtml(car, vin) {
+    const rows = C.carRows(car); if (!rows.length || car.typo) return "";
+    return `<section><h2>How it was built</h2><dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl><a class="check" href="https://www.nhtsa.gov/recalls?vymm=${encodeURIComponent(vin)}" target="_blank" rel="noopener">Check this VIN for recalls</a><p class="cap">Read off the VIN by the U.S. government (NHTSA). It doesn't list every option.</p></section>`;
+  }
   async function getFacts(vin) {
     try {
       const r = await fetch(API + "/facts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ vin }), signal: AbortSignal.timeout(70000) }), x = await r.json();
       return x.success ? x : null;
     } catch (e) { return null; }
   }
-  if (typeof module !== "undefined" && module.exports) { module.exports = { results, shareReport }; return; }
+  if (typeof module !== "undefined" && module.exports) { module.exports = { results, shareReport, builtHtml }; return; }
   const $ = id => document.getElementById(id), say = t => { $("msg").textContent = t; };
   $("form").addEventListener("submit", async e => {
     e.preventDefault();
@@ -120,7 +126,7 @@
       const r = await fetch(API + "/shared", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }), signal: AbortSignal.timeout(70000) });
       const out = await r.json();
       if (!out.success) say(out.error);
-      else { say(""); $("out").innerHTML = shareReport(out.report, code); document.body.classList.add("has-report"); if (!document.body.classList.contains("from-link")) $("out").scrollIntoView({ behavior: "smooth" }); }
+      else { say(""); $("out").innerHTML = shareReport(out.report, code); document.body.classList.add("has-report"); const vin = out.report.sale && (out.report.jobs.find(j => /^[A-HJ-NPR-Z0-9]{17}$/.test(j.vin || "")) || {}).vin; if (vin) getFacts(vin).then(f => { if (f && f.car && $("built")) $("built").innerHTML = builtHtml(f.car, vin); }); if (!document.body.classList.contains("from-link")) $("out").scrollIntoView({ behavior: "smooth" }); }
     } catch (err) { say("Couldn't reach OwnFix. Check your signal and try again."); }
     $("go").disabled = false;
   }

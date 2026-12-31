@@ -24,7 +24,7 @@ test("the lookup is off until the owner says yes, and privacy says what shows", 
   assert.match(app, /Turn on the VIN lookup\?/);
   assert.match(app, /never see:<\/b> your name, email, address, notes, photos or receipts/);
   assert.match(privacy, /It's off until you turn it on, one vehicle at a time/);
-  for (const f of ["lookup.html", "lookup.js?v=11"]) assert.ok(read("sw.js").includes(`"${f}"`));
+  for (const f of ["lookup.html", "lookup.js?v=12"]) assert.ok(read("sw.js").includes(`"${f}"`));
 });
 
 // ---- share codes (Tom 12/28) ----

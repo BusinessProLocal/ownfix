@@ -2326,6 +2326,17 @@ ${body}</main></body></html>`;
     await pop({ title: "Your page is changed", text: "The link and the QR code are still the same. If you changed the price, miles or how to reach you, print a new window sign and fix it in your ads too." });
     return this.saleDone();
   },
+  // the factory breakdown, read off the VIN one time and kept. No VIN, no signal or a VIN that doesn't add up = it's just left off.
+  async saleSpecs() {
+    const v = vehicle(), sale = Sales.get(v), vin = v.vin || "";
+    if (v.gear || !/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return sale;
+    if (sale.specs && sale.specsFor === vin) return sale;
+    try {
+      const x = await (await fetch(API + "/facts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ vin }), signal: AbortSignal.timeout(20000) })).json();
+      if (!x.success) return sale;
+      const now = { ...Sales.get(v), specs: x.car && !x.car.typo ? C.carRows(x.car) : [], specsFor: vin }; Sales.set(v, now); return now;
+    } catch (e) { return sale; }
+  },
   saleLink: code => `https://ownfixapp.com/lookup.html#${code}`,
   // 12/31 (Tom): "Just words on top of each other. When you click on it, then you can explain it." One opens at a time.
   async saleDone(open) {
@@ -2335,7 +2346,7 @@ ${body}</main></body></html>`;
     this.go("saledone");
     $("main").innerHTML = `<h1 class="head">Your For Sale package</h1><p class="note"><b>${esc(v.name)}</b>, ${S4.money(sale.price)}</p>
       <details class="card fold" name="pkg"><summary>1. Your for-sale page</summary><p class="note">Your pictures, your price and every job. Send it to anybody.</p><button class="btn gold" onclick="App.sendSale()">Send the link</button><a class="btn ghost" href="${link}" target="_blank" rel="noopener">See it</a></details>
-      <details class="card fold" name="pkg"><summary>2. Window sign</summary><p class="note">They scan it and your page opens.</p><button class="btn gold" onclick="App.salePaper('sign')">Print the sign</button></details>
+      <details class="card fold" name="pkg"><summary>2. Window sign</summary><p class="note">Your price, ${v.gear ? "how to reach you" : "how it was built"}, and a QR code that opens your page.</p><button class="btn gold" onclick="App.salePaper('sign')">Print the sign</button></details>
       <details class="card fold" name="pkg"><summary>3. Pictures for your ads</summary>${this.picsPanel(pics)}
         ${this.salePicsWait(sale, pics) ? `<button class="btn gold" onclick="App.salePicsChanged()">Put them on my page</button>` : ""}
         <p class="note">Before you start your ads, save these to your phone. One of your report comes with them.</p><button class="btn navy" onclick="App.salePics()">Save them to my phone</button></details>
@@ -2370,6 +2381,7 @@ ${body}</main></body></html>`;
   },
   // One at a time: copy the ad, open the site, and ask when they come back. The sites make the owner tap Post, so that part is theirs.
   async postAds() {
+    busy("One second\u2026"); await this.saleSpecs(); unbusy();
     const v = vehicle(), jobs = await this.saleJobs(Sales.get(v)), list = this.litSites().filter(x => !(Sales.get(v).posted || {})[x.key]);
     for (const [n, site] of list.entries()) {
       const sale = Sales.get(v), words = S4.ad(site, { car: this.saleCar(), sale, jobs, link: this.saleLink(sale.code) });
@@ -2394,7 +2406,8 @@ ${body}</main></body></html>`;
   jpegOf: (c, q = 0.92) => new Promise(res => c.toBlob(res, "image/jpeg", q)),
   saveFile(file) { const a = document.createElement("a"); a.href = this.url(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); },
   async salePaper(what) {
-    const v = vehicle(), sale = Sales.get(v), car = this.saleCar(); busy("Putting it together\u2026");
+    busy("Putting it together\u2026");
+    const v = vehicle(), sale = what === "sign" ? await this.saleSpecs() : Sales.get(v), car = this.saleCar();
     let file;
     try {
       await Promise.all(["700 100px Oswald", "500 100px Oswald"].map(f => document.fonts.load(f)));

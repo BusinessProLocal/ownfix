@@ -1199,7 +1199,11 @@
       "Your page needs a picture. Add another one first, then take this one out.": "Tu página necesita una foto. Agrega otra primero y luego quita esta.",
       "Keep at least one picture on your page.": "Deja al menos una foto en tu página.",
       "That's a lot of changes for one page. Make a new one.": "Son muchos cambios para una página. Haz una nueva.",
-      "Before you start your ads, save these to your phone. One of your report comes with them.": "Antes de empezar tus anuncios, guárdalas en tu teléfono. Viene también una de tu reporte."
+      "Before you start your ads, save these to your phone. One of your report comes with them.": "Antes de empezar tus anuncios, guárdalas en tu teléfono. Viene también una de tu reporte.",
+      "Your price, how it was built, and a QR code that opens your page.": "Tu precio, cómo fue fabricado y un código QR que abre tu página.",
+      "Your price, how to reach you, and a QR code that opens your page.": "Tu precio, cómo contactarte y un código QR que abre tu página.",
+      "Check this VIN for recalls": "Revisar retiros de este VIN",
+      "Read off the VIN by the U.S. government (NHTSA). It doesn't list every option.": "Leído del VIN por el gobierno de EE. UU. (NHTSA). No incluye todas las opciones."
     },
     fr: {
       "Starting odometer": "Kilométrage de départ",
@@ -2398,7 +2402,11 @@
       "Your page needs a picture. Add another one first, then take this one out.": "Votre page a besoin d'une photo. Ajoutez-en une autre d'abord, puis retirez celle-ci.",
       "Keep at least one picture on your page.": "Gardez au moins une photo sur votre page.",
       "That's a lot of changes for one page. Make a new one.": "Ça fait beaucoup de changements pour une page. Faites-en une nouvelle.",
-      "Before you start your ads, save these to your phone. One of your report comes with them.": "Avant de commencer vos annonces, enregistrez-les sur votre téléphone. Une image de votre rapport vient avec."
+      "Before you start your ads, save these to your phone. One of your report comes with them.": "Avant de commencer vos annonces, enregistrez-les sur votre téléphone. Une image de votre rapport vient avec.",
+      "Your price, how it was built, and a QR code that opens your page.": "Votre prix, sa fabrication et un code QR qui ouvre votre page.",
+      "Your price, how to reach you, and a QR code that opens your page.": "Votre prix, comment vous joindre et un code QR qui ouvre votre page.",
+      "Check this VIN for recalls": "Vérifier les rappels de ce VIN",
+      "Read off the VIN by the U.S. government (NHTSA). It doesn't list every option.": "Lu à partir du VIN par le gouvernement américain (NHTSA). Toutes les options n'y sont pas."
     }
   };
   if (typeof module !== "undefined" && module.exports) module.exports = WORDS; else root.TWWords = WORDS;
