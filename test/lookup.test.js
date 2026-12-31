@@ -24,7 +24,7 @@ test("the lookup is off until the owner says yes, and privacy says what shows", 
   assert.match(app, /Turn on the VIN lookup\?/);
   assert.match(app, /never see:<\/b> your name, email, address, notes, photos or receipts/);
   assert.match(privacy, /It's off until you turn it on, one vehicle at a time/);
-  for (const f of ["lookup.html", "lookup.js?v=6"]) assert.ok(read("sw.js").includes(`"${f}"`));
+  for (const f of ["lookup.html", "lookup.js?v=7"]) assert.ok(read("sw.js").includes(`"${f}"`));
 });
 
 // ---- share codes (Tom 12/28) ----
@@ -77,4 +77,11 @@ test("we never say no recalls when the list didn't answer, and a typo or a stran
 test("the new words are in Spanish and French", () => {
   const { es } = require("../lang.js").WORDS, js = read("lookup.js");
   for (const w of ["No OwnFix jobs to show", "How it was built", "Safety recalls", "The risk", "The fix", "Which vehicles", "Check this exact VIN for free", "{0} listed for this year and model."]) { assert.ok(w in es, w); assert.ok(js.includes(w.replace("{0} ", "")), w); }
+});
+
+test("one tap pastes, and only the VIN or the code goes in the box (Tom 12/31)", () => {
+  const { pasted } = require("../lookup.js"), V = "5J8YD7H52LL001543";
+  for (const t of [V, V.toLowerCase(), `VIN: ${V}\n`, "```\n" + V + "\n```"]) assert.equal(pasted(t), V);
+  assert.equal(pasted("https://ownfixapp.com/lookup.html#ABCD2345"), "ABCD2345"); assert.equal(pasted("Code ABCD-2345."), "ABCD-2345"); assert.equal(pasted(" "), "");
+  assert.match(read("lookup.html"), /id="paste">Paste it</); assert.match(read("lookup.js"), /clipboard\.readText\(\)/);
 });

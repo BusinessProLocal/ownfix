@@ -28,6 +28,7 @@
   .pics { display:flex; flex-wrap:wrap; justify-content:center; gap:12px 10px; } figure { margin:0; width:calc(50% - 5px); text-align:center; font-size:14px; color:#41527a; } figure b { color:#0a1c3f; }
   .pic { padding:0; border-radius:8px; background:#dfe5f0; overflow:hidden; } .pic img { display:block; width:100%; aspect-ratio:1; object-fit:cover; } figcaption { margin-top:5px; }
   video { display:block; width:100%; max-height:70vh; border-radius:8px; background:#00153c; } .cap { margin:6px 0 14px !important; text-align:center; font-size:14px; }
+  #form { display:flex; flex-direction:column; } #paste { margin:0 0 10px; }
   .check { display:block; margin:14px 0; padding:13px 16px; border-radius:8px; background:#0a1c3f; color:#fff; font-weight:bold; text-align:center; text-decoration:none; }
   .recall { margin:0; padding:12px 0; border-top:1px solid #dfe5f0; } .recall summary { color:#0a1c3f; list-style-position:outside; margin-left:18px; } .recall summary span { float:right; margin-left:10px; font-size:14px; color:#41527a; } .recall em { display:block; margin-top:4px; font-style:normal; color:#41527a; }
   .stop { padding:10px 12px; border-radius:8px; background:#fbdfe3; color:#8f0a20 !important; font-weight:bold; }
@@ -51,6 +52,7 @@
   <form id="form">
     <label for="vin">Type the share code the owner gave you, or any VIN</label>
     <input id="vin" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="25">
+    <button type="button" class="plain" id="paste">Paste it</button>
     <button id="go">Look it up</button>
   </form>
   <p id="msg" role="status"></p>
@@ -61,8 +63,8 @@
 <dialog id="big" aria-label="Picture"><img id="bigpic" alt=""><button type="button">Close</button></dialog>
 <script src="checks.js?v=17"></script>
 <script src="joblist.js?v=9"></script>
-<script src="words.js?v=2"></script>
+<script src="words.js?v=3"></script>
 <script src="lang.js?v=1"></script>
-<script src="lookup.js?v=6"></script>
+<script src="lookup.js?v=7"></script>
 </body>
 </html>
