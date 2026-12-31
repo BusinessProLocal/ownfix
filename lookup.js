@@ -26,7 +26,8 @@
     if (!car) return `<section><h2>We couldn't find this vehicle</h2><p>The government's list doesn't have this VIN. Check it for a typo. Very old vehicles and ones built for other countries often aren't on it.</p></section>`;
     const rows = [["Trim", car.trim], ["Body", car.body], ["Engine", car.engine], ["Fuel", car.fuel], ["Drive", car.drive], ["Transmission", car.trans], ["Built in", car.built]].filter(([, v]) => v);
     const check = `<a class="check" href="https://www.nhtsa.gov/recalls?vymm=${encodeURIComponent(vin)}" target="_blank" rel="noopener">Check this exact VIN for free</a>`;
-    const one = r => `<details class="recall"><summary><b>${esc(r.part || "Safety recall")}</b>${r.on ? `<span>${esc(shortDay(r.on))}</span>` : ""}<em>${esc(r.what)}</em></summary>
+    const one = r => `<details class="recall"><summary><b>${esc(r.part || "Safety recall")}</b>${r.on ? `<span>Issued ${esc(shortDay(r.on))}</span>` : ""}</summary>
+        <p>${esc(r.what)}</p>
         ${r.parkIt ? `<p class="stop">Don't drive it until this is fixed.</p>` : ""}${r.parkOutside ? `<p class="stop">Park it outside, away from buildings, until this is fixed.</p>` : ""}
         ${r.risk ? `<h3>The risk</h3><p>${esc(r.risk)}</p>` : ""}${r.fix ? `<h3>The fix</h3><p>${esc(r.fix)}</p>` : ""}${r.full && r.full !== r.what ? `<h3>Which vehicles</h3><p>${esc(r.full)}</p>` : ""}${r.id ? `<p class="cap">Recall ${esc(r.id)}</p>` : ""}</details>`;
     return `${car.typo ? `<section><h2>Check the VIN</h2><p>The numbers in this VIN don't add up. One of them may be typed wrong, so this could be the wrong vehicle.</p></section>` : ""}

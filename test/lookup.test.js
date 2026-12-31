@@ -24,7 +24,7 @@ test("the lookup is off until the owner says yes, and privacy says what shows", 
   assert.match(app, /Turn on the VIN lookup\?/);
   assert.match(app, /never see:<\/b> your name, email, address, notes, photos or receipts/);
   assert.match(privacy, /It's off until you turn it on, one vehicle at a time/);
-  for (const f of ["lookup.html", "lookup.js?v=7"]) assert.ok(read("sw.js").includes(`"${f}"`));
+  for (const f of ["lookup.html", "lookup.js?v=8"]) assert.ok(read("sw.js").includes(`"${f}"`));
 });
 
 // ---- share codes (Tom 12/28) ----
@@ -84,4 +84,9 @@ test("one tap pastes, and only the VIN or the code goes in the box (Tom 12/31)",
   for (const t of [V, V.toLowerCase(), `VIN: ${V}\n`, "```\n" + V + "\n```"]) assert.equal(pasted(t), V);
   assert.equal(pasted("https://ownfixapp.com/lookup.html#ABCD2345"), "ABCD2345"); assert.equal(pasted("Code ABCD-2345."), "ABCD-2345"); assert.equal(pasted(" "), "");
   assert.match(read("lookup.html"), /id="paste">Paste it</); assert.match(read("lookup.js"), /clipboard\.readText\(\)/);
+});
+
+test("a recall shows its name and the day it came out; the rest waits for a tap (Tom 12/31)", () => {
+  const html = results({ vin, jobs: [] }, { car, recalls: [recall] }), top = html.match(/<details class="recall"><summary>([\s\S]*?)<\/summary>/)[1];
+  assert.match(top, /Structure[\s\S]*Issued Jun 4, 2026/); assert.doesNotMatch(top, /corrode/); assert.doesNotMatch(html, /<details[^>]* open/);
 });
