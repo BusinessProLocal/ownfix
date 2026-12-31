@@ -74,11 +74,12 @@
   // ---- 12/31 (Tom): a for-sale page. The pictures and price on top, then every job under it ----
   function saleTop(report, code) {
     const s = { ...report.sale, contact: C.dashed(report.sale.contact) }, gear = report.jobs.some(j => j.gear && !j.quick), phone = (/(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}/.exec(s.contact || "") || [""])[0], tel = phone.replace(/\D/g, "");
-    const more = [["What's good about it", s.about], ["What it needs", s.fix], ["Its story", s.story], ["What's original", s.original]].filter(([, words]) => words);
+    const more = [["What's good about it", s.about], ["What it needs", s.fix], ["Its story", s.story], ["What's original", s.original], ["Colors", [s.colorOut && `${s.colorOut} outside`, s.colorIn && `${s.colorIn} inside`].filter(Boolean).join(", ")]].filter(([, words]) => words);
     return `<section class="car sale"><h2>For sale</h2><b class="thing">${esc(report.thing)}</b><strong class="price">$${num(s.price)}</strong>${s.miles != null ? `<p>${num(s.miles)} ${gear ? "hours" : "miles"}</p>` : ""}${s.town ? `<p translate="no">${esc(s.town)}</p>` : ""}
       ${s.contact ? `<p class="reach" translate="no">${esc(s.contact)}</p>` : ""}${tel ? `<div class="two"><a class="check" href="tel:${tel}">Call</a><a class="check" href="sms:${tel}">Text</a></div>` : ""}</section>
       ${s.pics.length ? `<section><div class="pics sale">${s.pics.map((n, i) => `<figure><button type="button" class="pic" data-pic="${Number(n)}" aria-label="Picture ${i + 1}, see it bigger"><img src="${fileUrl(code, n)}" alt="Picture ${i + 1}"${i > 3 ? ` loading="lazy"` : ""}></button></figure>`).join("")}</div></section>` : ""}
       ${more.length ? `<section>${more.map(([t, words]) => `<h3>${t}</h3><p class="notes" translate="no">${esc(words)}</p>`).join("")}</section>` : ""}
+      ${(s.equip || []).length ? `<section><h2>What it has</h2><ul class="has">${s.equip.map(x => `<li>${esc(x)}</li>`).join("")}</ul><p class="cap">Listed by the seller.</p></section>` : ""}
       <div id="built"></div>
       <section class="car"><h2>The work the owner did</h2><p>${report.jobs.length} finished job${report.jobs.length === 1 ? "" : "s"}, with the photos and dates.</p><button type="button" class="plain" id="print">Print or save it</button></section>`;
   }
@@ -92,7 +93,7 @@
   // 12/31 (Tom): the factory breakdown on a for-sale page, read off the VIN
   function builtHtml(car, vin) {
     const rows = C.carRows(car); if (!rows.length || car.typo) return "";
-    return `<section><h2>How it was built</h2><dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl><a class="check" href="https://www.nhtsa.gov/recalls?vymm=${encodeURIComponent(vin)}" target="_blank" rel="noopener">Check this VIN for recalls</a><p class="cap">Read off the VIN by the U.S. government (NHTSA). It doesn't list every option.</p></section>`;
+    return `<section><h2>How it was built</h2><dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl>${(car.safety || []).length ? `<h3>Safety</h3><ul class="has">${car.safety.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}<a class="check" href="https://www.nhtsa.gov/recalls?vymm=${encodeURIComponent(vin)}" target="_blank" rel="noopener">Check this VIN for recalls</a><p class="cap">Read off the VIN by the U.S. government (NHTSA). It doesn't list every option.</p></section>`;
   }
   async function getFacts(vin) {
     try {

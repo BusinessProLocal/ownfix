@@ -37,6 +37,7 @@
     if (site.size === "story" && sale.original) out.push("What's original: " + dot(sale.original));
     if (sale.fix) out.push("What it needs: " + dot(sale.fix));
     if (site.size !== "short" && (sale.specs || []).length) out.push(sale.specs.map(([a, b]) => `${a}: ${b}`).join("\n"));
+    if (site.size !== "short" && (sale.equip || []).length) out.push("It has: " + dot(sale.equip.map(x => !LISTED.has(x) || /^(Bluetooth|Apple|Android|[A-Z]{2})/.test(x) ? x : x.charAt(0).toLowerCase() + x.slice(1)).join(", ")));
     if (site.size === "short") out.push(`I did the work myself and kept a record of it: ${more ? few.join(", ") + ` and ${more} more` : and(few)}.`);
     else out.push("I did the work myself and kept a record of it:\n" + list.slice(0, 25).map(j => `- ${j.title}, ${day(j.closedAt)}${meter(j) != null ? `, ${num(meter(j))} ${car.gear ? "hours" : "miles"}` : ""}`).join("\n") + (list.length > 25 ? `\n- and ${list.length - 25} more` : ""));
     out.push({ yes: `See the pictures and every job: ${link}`, ask: "My OwnFix Report is in the pictures. Ask me and I'll send you the full one, with the photos and dates for every job.",
@@ -105,6 +106,59 @@
     logoOn(g, logo, mid, 2015, 330);
     return c;
   }
+  // 12/31 (Tom): "It should look like a real window sticker that you'd get when you first buy a car." The owner taps what it has.
+  const EQUIPMENT = [
+    ["Power", ["Power windows", "Power locks", "Power mirrors", "Power seats", "Power liftgate", "Remote start", "Keyless entry"]],
+    ["Comfort", ["Air conditioning", "Dual-zone climate", "Cruise control", "Leather seats", "Heated seats", "Cooled seats", "Heated steering wheel", "Memory seat", "Third-row seats", "Sunroof"]],
+    ["Sound and tech", ["Bluetooth", "Apple CarPlay", "Android Auto", "Navigation", "Premium sound", "USB ports", "Wireless charging", "Rear screens"]],
+    ["Outside", ["Alloy wheels", "Fog lights", "LED headlights", "Roof rack", "Running boards", "Tow package", "Bed liner", "Bed cover"]]];
+  const LISTED = new Set(EQUIPMENT.flatMap(([, list]) => list));
+  function stickerSections(sale) {
+    const has = sale.equip || [], own = has.filter(x => !LISTED.has(x));
+    return [["How it's built", null, sale.specs || []], ["Safety", sale.safety || []], ...EQUIPMENT.map(([t, list]) => [t, list.filter(x => has.includes(x))]), ["Extras", own]].filter(([, list, rows]) => (rows || list).length);
+  }
+  function sticker(c, { car, sale, jobs, code, qr, logo }) {
+    c.width = 1700; c.height = 2200; const g = c.getContext("2d"), L = 60, R = 1640, SIDE = 1110; blank(g, 1700, 2200);
+    g.fillStyle = INK; g.fillRect(0, 0, 1700, 300); g.fillStyle = RED; g.fillRect(0, 300, 1700, 14);
+    g.textAlign = "left"; big(g, car.name, { x: L, y: car.name.length > 22 ? 22 : 70, room: 1180, size: 100, max: 2, color: "#fff" });
+    g.fillStyle = "#fff"; g.fillRect(1290, 60, 350, 180); logoOn(g, logo, 1465, 96, 300);
+    const strip = [car.vin && `VIN ${car.vin}`, at(sale), sale.colorOut && `Outside: ${sale.colorOut}`, sale.colorIn && `Inside: ${sale.colorIn}`].filter(Boolean).join("  \u2022  ");
+    if (strip) big(g, strip, { x: L, y: 336, room: R - L, size: 38, font: "Arial" });
+    // the left side: two columns, and the letters shrink until it all fits
+    const parts = stickerSections(sale), top = 430, low = 2030, gap = 40, wide = (SIDE - 40 - L - gap) / 2;
+    const flow = (size, draw) => {
+      const y = [top, top], one = size * 1.42, head = size * 1.9;
+      for (const [title, list, rows] of parts) {
+        const n = y[0] <= y[1] ? 0 : 1, x = L + n * (wide + gap); g.font = `400 ${size}px Arial`;
+        const items = rows ? rows.map(([a, b]) => { g.font = `700 ${size}px Arial`; return { a, l: lines(g, b, wide - 10) }; }) : list.map(t => ({ l: lines(g, t, wide - size * 1.2) }));
+        if (draw) { g.fillStyle = INK; g.fillRect(x, y[n], wide, head - size * 0.3); g.fillStyle = "#fff"; g.font = `700 ${Math.round(size * 1.05)}px Oswald, Arial`; g.fillText(title, x + 14, y[n] + size * 1.14); }
+        y[n] += head + size * 0.1;
+        for (const it of items) {
+          if (rows) { if (draw) { g.font = `400 ${Math.round(size * 0.8)}px Arial`; g.fillStyle = DIM; g.fillText(it.a, x + 4, y[n] + size * 0.8); } y[n] += size * 1.05; }
+          for (const [i, l] of it.l.entries()) { if (draw) { if (!rows && !i) { g.fillStyle = RED; g.fillRect(x + 6, y[n] + size * 0.45, size * 0.36, size * 0.36); } g.font = `${rows ? 700 : 400} ${size}px Arial`; g.fillStyle = INK; g.fillText(l, x + (rows ? 4 : size * 1.1), y[n] + size); } y[n] += rows ? size * 1.2 : one; }
+          if (rows) y[n] += size * 0.2;
+        }
+        y[n] += size * 0.9;
+      }
+      return Math.max(...y);
+    };
+    let size = 40; while (size > 15 && flow(size) > low) size--; flow(size, true);
+    // the right side: price, how to reach them, the work, and the code
+    const w = R - SIDE, mid = SIDE + w / 2; g.strokeStyle = INK; g.lineWidth = 6; g.strokeRect(SIDE, top, w, low - top); g.textAlign = "center";
+    let y = big(g, "Asking price", { x: mid, y: top + 18, room: w - 60, size: 44, weight: 500, color: DIM }); y = big(g, money(sale.price), { x: mid, y: y - 6, room: w - 60, size: 128, color: RED });
+    if (sale.contact) y = reach(g, sale.contact, { x: mid, y: y + 4, room: w - 50, size: 62 });
+    const qrSize = 440, qrTop = low - qrSize - 132, list = jobs.slice().sort((a, b) => b.closedAt - a.closedAt); y += 22;
+    g.fillStyle = INK; g.fillRect(SIDE, y, w, 66); big(g, "Work the owner did", { x: mid, y: y + 4, room: w - 40, size: 44, color: "#fff" }); y += 84;
+    const fits = Math.max(0, Math.floor((qrTop - y - 50) / 84)), show = list.slice(0, fits);
+    for (const j of show) { g.textAlign = "left"; big(g, j.title, { x: SIDE + 24, y, room: w - 48, size: 31, font: "Arial", least: 18 }); big(g, `${day(j.closedAt)}${meter(j) != null ? `, ${num(meter(j))} miles` : ""}`, { x: SIDE + 24, y: y + 37, room: w - 48, size: 25, font: "Arial", weight: 400, color: DIM }); y += 84; }
+    g.textAlign = "center"; if (list.length > show.length) big(g, `and ${list.length - show.length} more on the full report`, { x: mid, y: y - 2, room: w - 40, size: 29, font: "Arial", weight: 400, color: DIM });
+    qrOn(g, qr, mid - qrSize / 2, qrTop, qrSize); y = big(g, "Scan for pictures and every job", { x: mid, y: qrTop + qrSize + 6, room: w - 40, size: 42 });
+    big(g, `ownfixapp.com/lookup.html, code ${code.slice(0, 4)}-${code.slice(4)}`, { x: mid, y: y + 2, room: w - 40, size: 26, font: "Arial", weight: 400, color: DIM, least: 16 });
+    g.font = "400 25px Arial"; g.fillStyle = DIM; y = 2075;
+    const from = [(sale.specs || []).length || (sale.safety || []).length ? `How it's built${(sale.safety || []).length ? " and safety are" : " is"} read off the VIN by the U.S. government (NHTSA).` : "", (sale.equip || []).length ? "The owner listed the rest." : ""].filter(Boolean).join(" ");
+    for (const l of lines(g, `Made by the owner with OwnFix. This is not the original factory sticker. ${from}`, R - L)) { g.fillText(l, 850, y); y += 34; }
+    return c;
+  }
   // goes in with the car pictures on sites that don't take links, so there's no web address and no QR code on it
   function card(c, { car, sale, jobs, photos, logo }) {
     c.width = 1200; c.height = 1500; const g = c.getContext("2d"), list = jobs.slice().sort((a, b) => b.closedAt - a.closedAt), show = list.slice(0, 9); blank(g, 1200, 1500); g.textAlign = "center";
@@ -141,6 +195,6 @@
     for (const l of lines(g, `Make two copies, one each.${car.gear ? "" : " The title gets signed over too, and most newer vehicles need the miles written on it."} Some states have their own form, so check with yours. This is a simple form, not legal advice.`, R - L)) { g.fillText(l, L, y); y += 38; }
     return c;
   }
-  const api = { SITES, sitesFor, ad, title, named, money, sign, card, bill };
+  const api = { SITES, sitesFor, ad, title, named, money, sign, sticker, stickerSections, EQUIPMENT, card, bill };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.TWSell = api;
 })(typeof self !== "undefined" ? self : this);

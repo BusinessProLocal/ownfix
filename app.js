@@ -1198,7 +1198,7 @@ const App = {
     scrollTo(0, 0);
   },
 
-  back() { return this.screen === "share" ? this.shareBack() : this.screen === "saleform" && (Sales.get(vehicle()) || {}).code ? this.sell() : this.screen === "report" ? (this.rep && this.rep.sharing ? this.record(true) : this.jobs()) : this.screen === "pick" ? this.startNew() : this.home(); }, // from a report, back to where he picked the jobs
+  back() { return this.screen === "share" ? this.shareBack() : this.screen === "saleequip" ? this.equipDone() : this.screen === "saleform" && (Sales.get(vehicle()) || {}).code ? this.sell() : this.screen === "report" ? (this.rep && this.rep.sharing ? this.record(true) : this.jobs()) : this.screen === "pick" ? this.startNew() : this.home(); }, // from a report, back to where he picked the jobs
   async home() {
     this.go("home"); this.then = false;
     const v = vehicle();
@@ -2295,7 +2295,7 @@ ${body}</main></body></html>`;
     if (this.screen === "saledone" && (await Sales.pics(Sales.get(vehicle()))).length < 2) { await pop({ title: "Keep at least one", text: "Your page needs a picture. Add another one first, then take this one out." }); return; }
     await DB.del("photos", id); return this.salePicsChanged();
   },
-  saleWords(sale) { return Object.fromEntries(["plan", "price", "miles", "town", "contact", "about", "fix", "story", "original"].filter(k => sale[k] != null && sale[k] !== "" && (sale.plan === "classic" || !["story", "original"].includes(k))).map(k => [k, sale[k]])); },
+  saleWords(sale) { return Object.fromEntries(["plan", "price", "miles", "town", "contact", "about", "fix", "story", "original", "colorOut", "colorIn", "equip"].filter(k => sale[k] != null && sale[k] !== "" && (sale.plan === "classic" || !["story", "original"].includes(k))).map(k => [k, sale[k]])); },
   async makeSale() {
     const v = vehicle(), sale = this.keepSale(), pics = await Sales.pics(sale);
     if (!sale.price) { await pop({ title: "Add your price", text: "Buyers skip an ad with no price on it." }); $("sale-price").focus(); return; }
@@ -2327,15 +2327,41 @@ ${body}</main></body></html>`;
     await pop({ title: "Your page is changed", text: "The link and the QR code are still the same. If you changed the price, miles or how to reach you, print a new window sign and fix it in your ads too." });
     return this.saleDone();
   },
+  // ---- 12/31 (Tom): "everything that has power this, power that." Tap what it has and it lights up. The VIN fills in the rest. ----
+  async equip() {
+    busy("One second\u2026"); const sale = await this.saleSpecs(); unbusy();
+    const own = (sale.equip || []).filter(x => !S4.EQUIPMENT.some(([, list]) => list.includes(x)));
+    this.go("saleequip");
+    $("main").innerHTML = `<h1 class="head">What it has</h1><p class="note">Tap everything it has. It goes on your window sticker, your page and your longer ads.</p>
+      ${(sale.safety || []).length ? `<details class="card fold"><summary>From your VIN (${sale.safety.length})</summary><ul class="gets" style="padding-right:10px">${sale.safety.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>` : ""}
+      ${S4.EQUIPMENT.map(([t, list]) => `<div class="card"><h2>${t}</h2><div class="sites">${list.map(x => `<button class="site has" data-has="${esc(x)}" aria-pressed="${(sale.equip || []).includes(x)}" onclick="App.flipHas(this)">${x}</button>`).join("")}</div></div>`).join("")}
+      <div class="card"><label for="own" class="placel">Anything else? One on each line.</label><textarea id="own" maxlength="1500" placeholder="New tires">${esc(own.join("\n"))}</textarea>
+        <label for="colorOut" class="placel">Outside color</label><input id="colorOut" maxlength="40" placeholder="Black" value="${esc(sale.colorOut || "")}"><label for="colorIn" class="placel">Inside color</label><input id="colorIn" maxlength="40" placeholder="Gray" value="${esc(sale.colorIn || "")}"></div>
+      <div class="stick"><button class="btn gold" onclick="App.equipDone()">Done</button></div>`;
+    for (const id of ["own", "colorOut", "colorIn"]) $(id).oninput = () => this.keepHas();
+    scrollTo(0, 0);
+  },
+  flipHas(b) { b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true"); this.keepHas(); },
+  keepHas() {
+    const v = vehicle(), sale = Sales.get(v), own = $("own").value.split("\n").map(x => x.trim().slice(0, 60)).filter(Boolean), equip = [...new Set([...[...document.querySelectorAll(".has[aria-pressed=true]")].map(b => b.dataset.has), ...own])];
+    Sales.set(v, { ...sale, equip, colorOut: $("colorOut").value.trim(), colorIn: $("colorIn").value.trim(), hasSent: false });
+  },
+  async equipDone() {
+    this.keepHas(); const v = vehicle(), sale = Sales.get(v);
+    busy("One second\u2026"); // on their page too, with the same link
+    try { await Sync.editSale(sale.code, this.saleWords(sale)); Sales.set(v, { ...Sales.get(v), hasSent: true }); unbusy(); }
+    catch (e) { unbusy(); await pop({ title: "Saved on this phone", text: `${esc(e.offline ? "You need a signal to put it on your page." : e.status ? e.message : "It didn't reach your page.")} Your window sticker has it now. Tap <b>Pick what it has</b> and then <b>Done</b> to try your page again.` }); }
+    return this.saleDone(2);
+  },
   // the factory breakdown, read off the VIN one time and kept. No VIN, no signal or a VIN that doesn't add up = it's just left off.
   async saleSpecs() {
     const v = vehicle(), sale = Sales.get(v), vin = v.vin || "";
     if (v.gear || !/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return sale;
-    if (sale.specs && sale.specsFor === vin) return sale;
+    if (sale.specs && sale.safety && sale.specsFor === vin) return sale;
     try {
       const x = await (await fetch(API + "/facts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ vin }), signal: AbortSignal.timeout(20000) })).json();
       if (!x.success) return sale;
-      const now = { ...Sales.get(v), specs: x.car && !x.car.typo ? C.carRows(x.car) : [], specsFor: vin }; Sales.set(v, now); return now;
+      const now = { ...Sales.get(v), specs: x.car && !x.car.typo ? C.carRows(x.car) : [], safety: (x.car && !x.car.typo && x.car.safety) || [], specsFor: vin }; Sales.set(v, now); return now;
     } catch (e) { return sale; }
   },
   saleLink: code => `https://ownfixapp.com/lookup.html#${code}`,
@@ -2347,7 +2373,8 @@ ${body}</main></body></html>`;
     this.go("saledone");
     $("main").innerHTML = `<h1 class="head">Your For Sale package</h1><p class="note"><b>${esc(v.name)}</b>, ${S4.money(sale.price)}</p>
       <details class="card fold" name="pkg"><summary>1. Your for-sale page</summary><p class="note">Your pictures, your price and every job. Send it to anybody.</p><button class="btn gold" onclick="App.sendSale()">Send the link</button><a class="btn ghost" href="${link}" target="_blank" rel="noopener">See it</a></details>
-      <details class="card fold" name="pkg"><summary>2. Window sign</summary><p class="note">Your price, ${v.gear ? "how to reach you" : "how it was built"}, and a QR code that opens your page.</p><button class="btn gold" onclick="App.viewPaper('sign')">View the sign</button></details>
+      <details class="card fold" name="pkg"><summary>2. Window sign</summary>${v.gear ? "" : `<p class="note"><b>Window sticker:</b> everything it has, like on a new one.</p><button class="btn gold" onclick="App.viewPaper('sticker')">View the window sticker</button><button class="btn navy" onclick="App.equip()">${(sale.equip || []).length ? "Change what it has" : "Pick what it has"}</button>`}
+        <p class="note"><b>For sale sign:</b> big letters they can read from the road.</p><button class="btn ${v.gear ? "gold" : "ghost"}" onclick="App.viewPaper('sign')">View the sign</button></details>
       <details class="card fold" name="pkg"><summary>3. Pictures for your ads</summary>${this.picsPanel(pics)}
         ${this.salePicsWait(sale, pics) ? `<button class="btn gold" onclick="App.salePicsChanged()">Put them on my page</button>` : ""}
         <p class="note">Before you start your ads, save these to your phone. One of your report comes with them.</p><button class="btn navy" onclick="App.salePics()">Save them to my phone</button></details>
@@ -2410,17 +2437,18 @@ ${body}</main></body></html>`;
   paper: null,
   async viewPaper(what) {
     busy("Putting it together\u2026");
-    const v = vehicle(), sale = what === "sign" ? await this.saleSpecs() : Sales.get(v), car = this.saleCar();
+    const v = vehicle(), sale = what !== "bill" ? await this.saleSpecs() : Sales.get(v), car = this.saleCar();
     try {
       await Promise.all(["700 100px Oswald", "500 100px Oswald"].map(f => document.fonts.load(f)));
       const c = document.createElement("canvas");
-      if (what === "sign") { const qr = window.qrcode(0, "M"); qr.addData(this.saleLink(sale.code)); qr.make(); S4.sign(c, { car, sale, code: sale.code, qr, logo: await this.saleLogo() }); } else S4.bill(c, { car, sale });
-      const jpeg = await this.jpegOf(c), name = `${what === "sign" ? "Window sign" : "Bill of sale"} ${v.name}`.replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 80);
+      if (what === "bill") S4.bill(c, { car, sale });
+      else { const qr = window.qrcode(0, "M"); qr.addData(this.saleLink(sale.code)); qr.make(); S4[what](c, { car, sale, jobs: await this.saleJobs(sale), code: sale.code, qr, logo: await this.saleLogo() }); }
+      const jpeg = await this.jpegOf(c), name = `${{ sign: "For sale sign", sticker: "Window sticker", bill: "Bill of sale" }[what]} ${v.name}`.replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 80);
       const pdf = new File([P.sheet({ w: c.width, h: c.height, jpeg: new Uint8Array(await jpeg.arrayBuffer()) })], name + ".pdf", { type: "application/pdf" });
       this.paper = { pdf, png: await new Promise(res => c.toBlob(res, "image/png")) };
       const el = $("view");
       el.innerHTML = `<div class="fullpaper"><div class="paperbar"><button onclick="App.closePaper()">Close</button><span></span><button onclick="App.copyPaper()">Copy</button><button onclick="App.printPaper()">Print</button><button onclick="App.savePaper()">Save</button></div>
-        <div class="papersheet"><img src="${this.url(jpeg)}" alt="${what === "sign" ? "Your window sign" : "Your bill of sale"}"></div></div>`;
+        <div class="papersheet"><img src="${this.url(jpeg)}" alt="${{ sign: "Your window sign", sticker: "Your window sticker", bill: "Your bill of sale" }[what]}"></div></div>`;
       const box = el.querySelector(".papersheet"), img = box.querySelector("img");
       img.onclick = e => { // tap to blow it up around that spot, tap again to go back
         const q = img.getBoundingClientRect(), x = (e.clientX - q.left) / q.width, y = (e.clientY - q.top) / q.height;

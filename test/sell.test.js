@@ -81,7 +81,7 @@ test("the breakdown from the VIN is on the for-sale page, the sign and the long 
 });
 test("the sign opens full screen, with copy, print and save up top (Tom 12/31)", () => {
   const app = read("app.js"), full = app.slice(app.indexOf("  async viewPaper("), app.indexOf("  closePaper()"));
-  assert.match(app, /2\. Window sign[\s\S]{0,300}viewPaper\('sign'\)">View the sign/); assert.match(full, />Close<[\s\S]*>Copy<[\s\S]*>Print<[\s\S]*>Save</);
+  assert.match(app, /2\. Window sign[\s\S]{0,1100}viewPaper\('sign'\)">View the sign/); assert.match(full, />Close<[\s\S]*>Copy<[\s\S]*>Print<[\s\S]*>Save</);
   assert.match(read("index.html"), /\.fullpaper \{ position:absolute; inset:0;/);
 });
 test("a phone number always has its dashes, and the sign puts a phone in front of it (Tom 12/31)", () => {
@@ -91,4 +91,12 @@ test("a phone number always has its dashes, and the sign puts a phone in front o
   assert.match(write("post", { sale: { ...sale, contact: "Text 2075550100" } }), /Text 207-555-0100\./);
   assert.match(shareReport({ thing: "x", madeAt: 1, sale: { price: 5, pics: [], contact: "2075550100" }, jobs: [] }, "ABCD2345"), />207-555-0100<[\s\S]*tel:2075550100/);
   const src = read("sell.js"); assert.match(src.slice(src.indexOf("function sign("), src.indexOf("function card(")), /reach\(g, sale\.contact/);
+});
+test("the window sticker lists what the VIN says and what the owner tapped, and never passes for the factory's (Tom 12/31)", () => {
+  const full = { ...sale, specs: [["Engine", "3.0L V6"]], safety: ["Backup camera"], equip: ["Leather seats", "Apple CarPlay", "Power windows", "LED headlights", "Snow tires"] };
+  assert.deepEqual(S.stickerSections(full).map(x => x[0]), ["How it's built", "Safety", "Power", "Comfort", "Sound and tech", "Outside", "Extras"]); assert.deepEqual(S.stickerSections({}), []);
+  const src = read("sell.js"); assert.match(src.slice(src.indexOf("function sticker("), src.indexOf("function card(")), /not the original factory sticker/);
+  assert.match(write("carscom", { sale: full }), /It has: leather seats, Apple CarPlay, power windows, LED headlights, Snow tires\./); assert.doesNotMatch(write("marketplace", { sale: full }), /It has/);
+  const { es } = require("../lang.js").WORDS; for (const [t, list] of S.EQUIPMENT) for (const w of [t, ...list]) assert.ok(w in es || /^(Bluetooth|Apple CarPlay|Android Auto)$/.test(w), w);
+  const html = shareReport({ thing: "x", madeAt: 1, sale: { price: 5, pics: [], equip: ["<b>x"], colorOut: "Black" }, jobs: [] }, "ABCD2345"); assert.match(html, /What it has[\s\S]*&lt;b&gt;x[\s\S]*Listed by the seller/); assert.match(html, /Black outside/);
 });
