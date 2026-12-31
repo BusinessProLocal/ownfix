@@ -115,7 +115,7 @@
   const LISTED = new Set(EQUIPMENT.flatMap(([, list]) => list));
   function stickerSections(sale) {
     const has = sale.equip || [], own = has.filter(x => !LISTED.has(x));
-    return [["How it's built", null, sale.specs || []], ["Safety", sale.safety || []], ...EQUIPMENT.map(([t, list]) => [t, list.filter(x => has.includes(x))]), ["Extras", own]].filter(([, list, rows]) => (rows || list).length);
+    return [["How it's built", null, sale.specs || []], ["Safety", sale.safety || []], ...EQUIPMENT.map(([t, list]) => [t, list.filter(x => has.includes(x))]), ["Other", own]].filter(([, list, rows]) => (rows || list).length);
   }
   function sticker(c, { car, sale, jobs, code, qr, logo }) {
     c.width = 1700; c.height = 2200; const g = c.getContext("2d"), L = 60, R = 1640, SIDE = 1110; blank(g, 1700, 2200);

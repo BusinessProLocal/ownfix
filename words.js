@@ -1295,7 +1295,13 @@
       "Automatic high beams": "Luces altas automáticas",
       "Daytime running lights": "Luces diurnas",
       "Keyless ignition": "Encendido sin llave",
-      "Power windows with auto-reverse": "Vidrios eléctricos con reversa automática"
+      "Power windows with auto-reverse": "Vidrios eléctricos con reversa automática",
+      "Other": "Otros",
+      "Got something that isn't up there? Type it here, one on each line.": "¿Tiene algo que no está arriba? Escríbelo aquí, uno en cada línea.",
+      "Your phone number, so buyers can reach you": "Tu teléfono, para que te contacten",
+      "Change my price or phone number": "Cambiar mi precio o teléfono",
+      "There's no phone number on it yet.": "Todavía no tiene número de teléfono.",
+      "Add my phone number": "Agregar mi teléfono"
     },
     fr: {
       "Starting odometer": "Kilométrage de départ",
@@ -2590,7 +2596,13 @@
       "Automatic high beams": "Feux de route automatiques",
       "Daytime running lights": "Feux de jour",
       "Keyless ignition": "Démarrage sans clé",
-      "Power windows with auto-reverse": "Vitres électriques à inversion automatique"
+      "Power windows with auto-reverse": "Vitres électriques à inversion automatique",
+      "Other": "Autre",
+      "Got something that isn't up there? Type it here, one on each line.": "Il a autre chose qui n'est pas plus haut ? Écrivez-le ici, un par ligne.",
+      "Your phone number, so buyers can reach you": "Votre numéro, pour que les acheteurs vous joignent",
+      "Change my price or phone number": "Changer mon prix ou mon numéro",
+      "There's no phone number on it yet.": "Il n'y a pas encore de numéro dessus.",
+      "Add my phone number": "Ajouter mon numéro"
     }
   };
   if (typeof module !== "undefined" && module.exports) module.exports = WORDS; else root.TWWords = WORDS;

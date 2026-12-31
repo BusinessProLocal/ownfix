@@ -94,9 +94,12 @@ test("a phone number always has its dashes, and the sign puts a phone in front o
 });
 test("the window sticker lists what the VIN says and what the owner tapped, and never passes for the factory's (Tom 12/31)", () => {
   const full = { ...sale, specs: [["Engine", "3.0L V6"]], safety: ["Backup camera"], equip: ["Leather seats", "Apple CarPlay", "Power windows", "LED headlights", "Snow tires"] };
-  assert.deepEqual(S.stickerSections(full).map(x => x[0]), ["How it's built", "Safety", "Power", "Comfort", "Sound and tech", "Outside", "Extras"]); assert.deepEqual(S.stickerSections({}), []);
+  assert.deepEqual(S.stickerSections(full).map(x => x[0]), ["How it's built", "Safety", "Power", "Comfort", "Sound and tech", "Outside", "Other"]); assert.deepEqual(S.stickerSections({}), []);
   const src = read("sell.js"); assert.match(src.slice(src.indexOf("function sticker("), src.indexOf("function card(")), /not the original factory sticker/);
   assert.match(write("carscom", { sale: full }), /It has: leather seats, Apple CarPlay, power windows, LED headlights, Snow tires\./); assert.doesNotMatch(write("marketplace", { sale: full }), /It has/);
   const { es } = require("../lang.js").WORDS; for (const [t, list] of S.EQUIPMENT) for (const w of [t, ...list]) assert.ok(w in es || /^(Bluetooth|Apple CarPlay|Android Auto)$/.test(w), w);
   const html = shareReport({ thing: "x", madeAt: 1, sale: { price: 5, pics: [], equip: ["<b>x"], colorOut: "Black" }, jobs: [] }, "ABCD2345"); assert.match(html, /What it has[\s\S]*&lt;b&gt;x[\s\S]*Listed by the seller/); assert.match(html, /Black outside/);
+});
+test("a sign with no phone number on it says so, with a button right there (Tom 12/31)", () => {
+  const app = read("app.js"); assert.match(app, /2\. Window sign<\/summary>\$\{sale\.contact \? "" :[\s\S]{0,160}App\.addPhone\(\)/); assert.match(app, /box\("contact", "Your phone number/);
 });

@@ -2222,7 +2222,7 @@ ${body}</main></body></html>`;
     const area = (key, label, hint, max = 1500) => `<label for="sale-${key}" class="placel">${label}</label><textarea id="sale-${key}" data-sale="${key}" maxlength="${max}" placeholder="${esc(hint)}">${esc(sale[key] || "")}</textarea>`;
     $("main").innerHTML = `<h1 class="head">${up ? "Change your ad" : "Your ad"}</h1><p class="note"><b>${esc(v.name)}</b></p>
       <div class="card">${box("price", "Your price", "21,500", 'inputmode="numeric" maxlength="12"')}${v.noMeter ? "" : box("miles", v.gear ? "Hours on it" : "Miles on it", v.gear ? "450" : "98,000", 'inputmode="numeric" maxlength="12"')}
-        ${box("town", "Your town", "Sanford, Maine", 'maxlength="80"')}${box("contact", "How a buyer reaches you", "Call or text 207-555-0100", 'maxlength="120"')}
+        ${box("town", "Your town", "Sanford, Maine", 'maxlength="80"')}${box("contact", "Your phone number, so buyers can reach you", "207-555-0100", 'maxlength="120"')}
         <p class="note" style="margin:8px 0 0">Anybody with the link or the sign will see this.</p></div>
       <div class="card">${area("about", "What's good about it", "Runs great, new tires, no rust")}${area("fix", "What it needs, if anything", "Small dent in the back bumper")}
         ${classic ? area("story", "Its story", "Where it came from, who had it, what you did to it", 4000) + area("original", "What's original", "Original engine and paint") : ""}</div>
@@ -2240,6 +2240,7 @@ ${body}</main></body></html>`;
         ${pics.length < 30 ? `<button class="btn gold" onclick="App.salePic()">Take pictures</button><button class="btn navy" onclick="App.pickSalePics()">Pick from my photos</button>` : ""}
         ${pics.length ? `<div class="ppicks">${pics.map(p => `<div class="salepic"><img src="${this.url(p.blob)}" alt=""><button class="link" onclick="App.dropSalePic('${p.id}')">Take it out</button></div>`).join("")}</div>` : ""}`;
   },
+  async addPhone() { await this.saleForm(); $("sale-contact").scrollIntoView({ block: "center" }); $("sale-contact").focus(); },
   // saved as they type, so a phone call doesn't lose it
   keepSale() {
     const v = vehicle(), sale = { ...Sales.get(v) }; if (!sale.id) return {};
@@ -2335,7 +2336,8 @@ ${body}</main></body></html>`;
     $("main").innerHTML = `<h1 class="head">What it has</h1><p class="note">Tap everything it has. It goes on your window sticker, your page and your longer ads.</p>
       ${(sale.safety || []).length ? `<details class="card fold"><summary>From your VIN (${sale.safety.length})</summary><ul class="gets" style="padding-right:10px">${sale.safety.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>` : ""}
       ${S4.EQUIPMENT.map(([t, list]) => `<div class="card"><h2>${t}</h2><div class="sites">${list.map(x => `<button class="site has" data-has="${esc(x)}" aria-pressed="${(sale.equip || []).includes(x)}" onclick="App.flipHas(this)">${x}</button>`).join("")}</div></div>`).join("")}
-      <div class="card"><label for="own" class="placel">Anything else? One on each line.</label><textarea id="own" maxlength="1500" placeholder="New tires">${esc(own.join("\n"))}</textarea>
+      <div class="card"><h2>Other</h2><label for="own" class="note" style="display:block;margin-bottom:8px">Got something that isn't up there? Type it here, one on each line.</label><textarea id="own" maxlength="1500" placeholder="New tires">${esc(own.join("\n"))}</textarea></div>
+      <div class="card"><h2>Colors</h2>
         <label for="colorOut" class="placel">Outside color</label><input id="colorOut" maxlength="40" placeholder="Black" value="${esc(sale.colorOut || "")}"><label for="colorIn" class="placel">Inside color</label><input id="colorIn" maxlength="40" placeholder="Gray" value="${esc(sale.colorIn || "")}"></div>
       <div class="stick"><button class="btn gold" onclick="App.equipDone()">Done</button></div>`;
     for (const id of ["own", "colorOut", "colorIn"]) $(id).oninput = () => this.keepHas();
@@ -2373,7 +2375,7 @@ ${body}</main></body></html>`;
     this.go("saledone");
     $("main").innerHTML = `<h1 class="head">Your For Sale package</h1><p class="note"><b>${esc(v.name)}</b>, ${S4.money(sale.price)}</p>
       <details class="card fold" name="pkg"><summary>1. Your for-sale page</summary><p class="note">Your pictures, your price and every job. Send it to anybody.</p><button class="btn gold" onclick="App.sendSale()">Send the link</button><a class="btn ghost" href="${link}" target="_blank" rel="noopener">See it</a></details>
-      <details class="card fold" name="pkg"><summary>2. Window sign</summary>${v.gear ? "" : `<p class="note"><b>Window sticker:</b> everything it has, like on a new one.</p><button class="btn gold" onclick="App.viewPaper('sticker')">View the window sticker</button><button class="btn navy" onclick="App.equip()">${(sale.equip || []).length ? "Change what it has" : "Pick what it has"}</button>`}
+      <details class="card fold" name="pkg"><summary>2. Window sign</summary>${sale.contact ? "" : `<p class="note"><b>There's no phone number on it yet.</b></p><button class="btn gold" onclick="App.addPhone()">Add my phone number</button>`}${v.gear ? "" : `<p class="note"><b>Window sticker:</b> everything it has, like on a new one.</p><button class="btn gold" onclick="App.viewPaper('sticker')">View the window sticker</button><button class="btn navy" onclick="App.equip()">${(sale.equip || []).length ? "Change what it has" : "Pick what it has"}</button>`}
         <p class="note"><b>For sale sign:</b> big letters they can read from the road.</p><button class="btn ${v.gear ? "gold" : "ghost"}" onclick="App.viewPaper('sign')">View the sign</button></details>
       <details class="card fold" name="pkg"><summary>3. Pictures for your ads</summary>${this.picsPanel(pics)}
         ${this.salePicsWait(sale, pics) ? `<button class="btn gold" onclick="App.salePicsChanged()">Put them on my page</button>` : ""}
@@ -2382,7 +2384,7 @@ ${body}</main></body></html>`;
         <div class="sites">${sites.map(x => `<button class="site" id="site-${x.key}" aria-pressed="false" onclick="App.flipSite('${x.key}')">${x.name}<small></small></button>`).join("")}</div>
         <button class="btn gold" id="postAds" onclick="App.postAds()"></button></details>
       <details class="card fold" name="pkg"><summary>5. Bill of sale</summary><p class="note">For when somebody says yes. Write in the price, the date and both names.</p><button class="btn gold" onclick="App.viewPaper('bill')">View it</button></details>
-      <button class="btn navy" onclick="App.saleForm()">Change my price or words</button>
+      <button class="btn navy" onclick="App.saleForm()">Change my price or phone number</button>
       <button class="btn ghost" onclick="App.sold()">I sold it</button>`;
     this.showSites(); scrollTo(0, 0);
     if (open) { const f = document.querySelectorAll(".fold")[open - 1]; f.open = true; scrollTo(0, Math.max(0, f.getBoundingClientRect().top + scrollY - 90)); }
