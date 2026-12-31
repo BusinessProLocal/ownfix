@@ -89,8 +89,9 @@
   .say { font-size:17px; line-height:1.5; margin:0 4px 14px; } .step + .note { margin-top:14px; }
   .who { background:#fff; border:1px solid var(--line); border-radius:12px; padding:4px 14px; margin:0 0 14px; } .who div { padding:11px 0; } .who div + div { border-top:1px solid var(--line); }
   .who b { display:block; font:500 19px/1.25 var(--head); } .who small { font-size:15px; color:var(--dim); }
-  .lang { max-width:560px; margin:0 auto; padding:12px 14px 0; display:flex; align-items:center; justify-content:center; gap:8px; } body.inner .lang { display:none; } .lang label { margin:0; font-size:20px; }
-  .lang select { min-height:44px; padding:8px 14px; font:bold 16px Arial,Helvetica,sans-serif; color:var(--text); background:#fff; border:1.5px solid var(--text); border-radius:8px; }
+  /* 12/31 (Tom): still a button that drops down, about a third of the size */
+  .lang { display:flex; align-items:center; justify-content:center; gap:4px; padding:7px 0 0; margin:0 0 -6px; } body.inner .lang { display:none; } .lang label { margin:0; font-size:12px; line-height:1; }
+  .lang select { width:auto; height:26px; padding:0 4px; font:bold 12px Arial,Helvetica,sans-serif; color:#0a1c3f; background:#fff; border:1px solid #0a1c3f; border-radius:6px; }
   .foot { display:flex; flex-wrap:wrap; justify-content:center; gap:4px 20px; margin:22px 0 0; } .foot a { color:var(--dim); font-size:14px; padding:8px 2px; }
   .note { color:var(--dim); font-size:13px; }
   .warnline, .note.warnline { color:var(--warn); } .note.okline { color:var(--ok); font-weight:bold; }
