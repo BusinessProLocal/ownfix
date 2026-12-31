@@ -61,3 +61,8 @@ test("sites light up and turn off, and one button goes through the lit ones (Tom
   o.flipSite("craigslist"); assert.deepEqual(lit(), ["marketplace"]); o.flipSite("ebay"); assert.deepEqual(lit(), ["marketplace"], "a Classic site doesn't count on Everyday");
   assert.match(read("index.html"), /\.site\[aria-pressed=true\] \{[^}]*box-shadow/);
 });
+test("the package opens as five names, and each one drops open when it's tapped (Tom 12/31)", () => {
+  const app = read("app.js"), done = app.slice(app.indexOf("  saleDone() {"), app.indexOf("  async sendSale() {"));
+  assert.deepEqual([...done.matchAll(/<details class="card fold" name="pkg"><summary>([^<]+)/g)].map(m => m[1]), ["1. Your for-sale page", "2. Window sign", "3. Pictures for your ads", "4. Your ads", "5. Bill of sale"]);
+  assert.equal(done.split("</details>").length, 6); assert.doesNotMatch(done, /<details[^>]* open/);
+});

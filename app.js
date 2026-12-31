@@ -2276,17 +2276,18 @@ ${body}</main></body></html>`;
     return this.saleDone();
   },
   saleLink: code => `https://ownfixapp.com/lookup.html#${code}`,
+  // 12/31 (Tom): "Just words on top of each other. When you click on it, then you can explain it." One opens at a time.
   saleDone() {
     const v = vehicle(), sale = Sales.get(v), link = this.saleLink(sale.code), sites = S4.sitesFor(sale.plan, v.gear);
     this.go("saledone");
     $("main").innerHTML = `<h1 class="head">Your For Sale package</h1><p class="note"><b>${esc(v.name)}</b>, ${S4.money(sale.price)}</p>
-      <div class="card"><h2>1. Your for-sale page</h2><p class="note">Your pictures, your price and every job. Send it to anybody.</p><button class="btn gold" onclick="App.sendSale()">Send the link</button><a class="btn ghost" href="${link}" target="_blank" rel="noopener">See it</a></div>
-      <div class="card"><h2>2. Window sign</h2><p class="note">They scan it and your page opens.</p><button class="btn gold" onclick="App.salePaper('sign')">Print the sign</button></div>
-      <div class="card"><h2>3. Pictures for your ads</h2><p class="note">Your pictures, and one of your report. Save them before you start your ads.</p><button class="btn gold" onclick="App.salePics()">Save them to my phone</button></div>
-      <div class="card"><h2>4. Your ads</h2><p class="note">Tap where you want to sell it. Tap it again to turn it off.</p>
+      <details class="card fold" name="pkg"><summary>1. Your for-sale page</summary><p class="note">Your pictures, your price and every job. Send it to anybody.</p><button class="btn gold" onclick="App.sendSale()">Send the link</button><a class="btn ghost" href="${link}" target="_blank" rel="noopener">See it</a></details>
+      <details class="card fold" name="pkg"><summary>2. Window sign</summary><p class="note">They scan it and your page opens.</p><button class="btn gold" onclick="App.salePaper('sign')">Print the sign</button></details>
+      <details class="card fold" name="pkg"><summary>3. Pictures for your ads</summary><p class="note">Your pictures, and one of your report. Save them before you start your ads.</p><button class="btn gold" onclick="App.salePics()">Save them to my phone</button></details>
+      <details class="card fold" name="pkg"><summary>4. Your ads</summary><p class="note">Tap where you want to sell it. Tap it again to turn it off.</p>
         <div class="sites">${sites.map(x => `<button class="site" id="site-${x.key}" aria-pressed="false" onclick="App.flipSite('${x.key}')">${x.name}<small></small></button>`).join("")}</div>
-        <button class="btn gold" id="postAds" onclick="App.postAds()"></button></div>
-      <div class="card"><h2>5. Bill of sale</h2><p class="note">For when somebody says yes. Write in the price, the date and both names.</p><button class="btn gold" onclick="App.salePaper('bill')">Print it</button></div>
+        <button class="btn gold" id="postAds" onclick="App.postAds()"></button></details>
+      <details class="card fold" name="pkg"><summary>5. Bill of sale</summary><p class="note">For when somebody says yes. Write in the price, the date and both names.</p><button class="btn gold" onclick="App.salePaper('bill')">Print it</button></details>
       <button class="btn navy" onclick="App.saleForm()">Change my price or words</button>
       <button class="btn ghost" onclick="App.sold()">I sold it</button>`;
     this.showSites(); scrollTo(0, 0);
