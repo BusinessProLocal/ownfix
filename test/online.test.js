@@ -41,3 +41,15 @@ test("a job that's canceled or deleted is taken off online too, and the account 
   assert.match(app, /async wipe\(id\) \{\s*Sync\.deleted\(id\);/);
   assert.match(app, /Delete my online records/);
 });
+
+test("logging in is a button at the top, with an email and a password (1/1/27, Tom)", () => {
+  const app = read("app.js"), home = app.slice(app.indexOf("async home()"), app.indexOf("  hello() {")), hello = app.slice(app.indexOf("  hello() {"), app.lastIndexOf("  start() {"));
+  assert.ok(home.indexOf(">Log in</button>") > 0 && home.indexOf(">Log in</button>") < home.indexOf("App.install()"), "first thing on the front screen");
+  assert.ok(hello.indexOf(">Get started</button>") < hello.indexOf(">Log in</button>"), "under Get started for new people");
+  assert.match(app, /autocomplete="username"[\s\S]*type="password" autocomplete="\$\{w\.fill\}"/);
+  assert.doesNotMatch(app, />Sign (in|out)</);
+});
+test("an underline never leaves a piece behind that looks like a period (1/1/27, a tester)", () => {
+  assert.match(read("index.html"), /\.foot a \{[^}]*text-decoration-skip-ink:none/);
+  assert.match(read("page.css"), /a \{ text-decoration-skip-ink:none/);
+});

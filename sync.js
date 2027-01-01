@@ -179,7 +179,9 @@
       on: () => !!state(),
       async check() { try { S.ready = (await call("/status")).ready; } catch (e) { /* no signal: ask again next time */ } onChange(); return S.ready; },
       askCode: email => call("/code", { method: "POST", body: { email } }),
-      verify: (email, code) => call("/verify", { method: "POST", body: { email, code } }),
+      verify: (email, code, password) => call("/verify", { method: "POST", body: { email, code, password } }),
+      logIn: (email, password) => call("/login", { method: "POST", body: { email, password } }), // 1/1/27 (Tom)
+      again({ token }) { update(x => { x.token = token; }); S.problem = ""; return api_.now(); }, // same account, new sign-in: what's been saved still counts
       begin({ email, token }) { lsSet(KEY, { email, token, jobs: {}, vehicle: "", deleted: [] }); S.problem = ""; return api_.now(); },
       async signOut() { const s = state(); root.localStorage.removeItem(KEY); S.problem = ""; onChange(); if (s) await call("/signout", { method: "POST", body: {}, token: s.token }).catch(() => {}); },
       async deleteAccount() { await call("/delete-account", { method: "POST", body: {} }); root.localStorage.removeItem(KEY); onChange(); },

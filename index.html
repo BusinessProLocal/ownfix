@@ -64,7 +64,7 @@
   .cars button[aria-pressed=true] { background:var(--text); color:#fff; } .addcar { display:block; margin:-4px auto 0; }
   .carname { font:700 23px/1.2 var(--head); padding:11px 10px 0; overflow-wrap:anywhere; }
   .carsub { padding:3px 10px 9px; font-size:15px; color:var(--dim); }
-  .link { background:none; border:none; padding:9px 6px; font:inherit; color:#a50b24; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+  .link { text-decoration-skip-ink:none; background:none; border:none; padding:9px 6px; font:inherit; color:#a50b24; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
   .go { font:700 27px/1 var(--head); letter-spacing:.6px; text-transform:uppercase; padding:22px 8px; border:2px solid #a50b24; border-radius:12px; margin:14px 0; }
   .gauges { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
   .gauge { background:#fff; border:1px solid var(--line); border-radius:12px; padding:9px 4px 10px; }
@@ -92,7 +92,9 @@
   /* 12/31 (Tom): still a button that drops down, about a third of the size */
   .lang { display:flex; align-items:center; justify-content:center; gap:4px; padding:7px 0 0; margin:0 0 -6px; } body.inner .lang { display:none; } .lang label { margin:0; font-size:12px; line-height:1; }
   .lang select { width:auto; height:26px; padding:0 4px; font:bold 12px Arial,Helvetica,sans-serif; color:#0a1c3f; background:#fff; border:1px solid #0a1c3f; border-radius:6px; }
-  .foot { display:flex; flex-wrap:wrap; justify-content:center; gap:4px 20px; margin:22px 0 0; } .foot a { color:var(--dim); font-size:14px; padding:8px 2px; }
+  .foot { display:flex; flex-wrap:wrap; justify-content:center; gap:4px 20px; margin:22px 0 0; } .foot a { color:var(--dim); font-size:14px; padding:8px 2px; text-decoration-skip-ink:none; }
+  .logform { margin:12px 0 4px; } .logform label { display:block; margin:12px 0 6px; font-weight:bold; font-size:15px; } .logform .warnline { min-height:0; margin:10px 0 0; } .logform .warnline:empty { display:none; }
+  .logword { position:relative; } .logword input { padding-left:80px; padding-right:80px; } .logword span { position:absolute; right:0; top:0; bottom:0; display:grid; place-items:center; min-width:60px; padding:0 10px; color:#a50b24; font-weight:bold; font-size:15px; cursor:pointer; }
   .note { color:var(--dim); font-size:13px; }
   .warnline, .note.warnline { color:var(--warn); } .note.okline { color:var(--ok); font-weight:bold; }
   /* camera */
@@ -253,12 +255,12 @@
 <script src="checks.js?v=19"></script>
 <script src="joblist.js?v=9"></script>
 <script src="backup.js?v=9"></script>
-<script src="sync.js?v=22"></script>
+<script src="sync.js?v=23"></script>
 <script src="package.js?v=4"></script>
 <script src="qr.js?v=1"></script>
 <script src="sell.js?v=7"></script>
-<script src="words.js?v=15"></script>
+<script src="words.js?v=16"></script>
 <script src="lang.js?v=1"></script>
-<script src="app.js?v=63"></script>
+<script src="app.js?v=64"></script>
 </body>
 </html>

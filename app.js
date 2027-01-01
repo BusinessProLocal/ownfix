@@ -1208,7 +1208,9 @@ const App = {
     const jobs = !v ? old : every.filter(j => C.sameCar(j, v)), going = v && jobs.find(j => !j.closedAt);
     if (!v && !jobs.length && !installed() && !Sync.on() && !localStorage.getItem("tw_hello")) return this.hello();
     let h = "";
-    if (deferredInstall) h += `<button class="btn ghost" onclick="App.install()">Install OwnFix on this phone</button>`;
+    // 1/1/27 (Tom, on his tablet): "I can't log into my account so I can pull up my car." It was a little link at the bottom.
+    if (!Sync.on() || Sync.S.problem === "signin") h += `<button class="btn navy" onclick="App.signIn('login')">Log in</button>`;
+    if (deferredInstall) h += `<button class="btn ghost" onclick="App.install()">Install OwnFix on this phone or tablet</button>`;
     const all = cars(), many = all.filter(Boolean).length > 1;
     if (many) h += `<div class="cars" role="group" aria-label="Which vehicle">${all.map((c, n) => c ? `<button aria-pressed="${n === carOn()}" onclick="App.pickCar(${n})">${esc(c.name)}</button>` : "").join("")}</div>`;
     if (v) {
@@ -1250,7 +1252,7 @@ const App = {
         .map(([t, s], i) => `<div class="step"><i>${i + 1}</i><div><b>${t}</b><small>${s}</small></div></div>`).join("");
     }
     h += `<div id="online">${await this.onlineCard(every)}</div>`;
-    if (!Sync.on()) h += `<button class="link" onclick="App.newPhone()">Got a new phone? Bring your records over.</button>`;
+    if (!Sync.on()) h += `<button class="link" onclick="App.newPhone()">Got a new phone or tablet? Bring your records over.</button>`;
     h += FOOT;
     $("main").innerHTML = h;
     scrollTo(0, 0);
@@ -1264,13 +1266,14 @@ const App = {
       <p class="say">You can do your own work and still keep your warranty. But if you can't prove it, they can turn you down. OwnFix keeps the proof.</p>
       <div class="who">${[["Doing your own work?", "Keep your own proof. If your engine blows and you can't prove the oil changes, don't count on the warranty company to pay. They'll be looking for a reason not to."], ["Selling your car?", "A history report may not show the work you did at home. Your OwnFix Report does, and that can help you get a better price."]]
         .map(([t, x]) => `<div><b>${t}</b><small>${x}</small></div>`).join("")}</div>
-      ${deferredInstall ? `<button class="btn gold" onclick="App.install()">Put OwnFix on my phone</button><button class="btn ghost" onclick="App.start()">Try it here first</button>` : `<button class="btn gold" onclick="App.start()">Get started</button>`}
+      ${deferredInstall ? `<button class="btn gold" onclick="App.install()">Put OwnFix on my phone or tablet</button><button class="btn ghost" onclick="App.start()">Try it here first</button>` : `<button class="btn gold" onclick="App.start()">Get started</button>`}
+      <button class="btn navy" onclick="App.signIn('login')">Log in</button>
       <h2 class="head">What it saves on every job</h2>
       ${[["Your miles, before and after", "The app reads them right off your dash."], ["Your VIN", "So nobody can say it was a different car."], ["Photos with the date and time", "Taken in the app and locked when you finish."], ["Your receipts and part numbers", "Right there with the job."]]
         .map(([t, x], i) => `<div class="step"><i>${i + 1}</i><div><b>${t}</b><small>${x}</small></div></div>`).join("")}
       ${/iPhone|iPad/.test(navigator.userAgent) ? `<p class="note">On an iPhone, open this in Safari, tap Share, then Add to Home Screen.</p>` : ""}
       <p class="note">Every warranty is different. Check what yours asks for.</p>
-      <button class="link" onclick="App.start();App.newPhone()">Already use OwnFix? Bring your records over.</button>${FOOT}`;
+      ${FOOT}`;
     scrollTo(0, 0);
   },
   start() { localStorage.setItem("tw_hello", "1"); this.home(); },
@@ -1282,21 +1285,21 @@ const App = {
     if (Sync.on()) {
       const [cls, line] = await this.onlineLine(jobs);
       return `<div class="card"><h2>Online records</h2><p class="note ${cls}" role="status">${line}</p>
-        ${Sync.S.problem === "signin" ? `<button class="btn gold" onclick="App.signIn()">Sign in again</button>` : ""}
+        ${Sync.S.problem === "signin" ? `<button class="btn gold" onclick="App.signIn('login')">Log in again</button>` : ""}
         <button class="btn ghost" onclick="App.account()">My account</button></div>`;
     }
     if (Sync.S.ready) return `<div class="card"><h2>Keep your records online</h2>
-      <p class="note">${jobs.length ? `<span class="warnline">Your records are only on this phone.</span> ` : ""}Lose the phone, keep the proof. Sign in with your email and every job saves to your own private account.</p>
+      <p class="note">${jobs.length ? `<span class="warnline">Your records are only on this phone or tablet.</span> ` : ""}Lose the phone, keep the proof. Make an account and every job saves to it. Only you can see it.</p>
       <button class="btn ghost" onclick="App.signIn()">Turn on online records</button>
       ${jobs.length ? `<button class="link" onclick="App.backup()">Or save a copy to a file</button>` : ""}</div>`;
     // 12/24 (Tom): a brand-new user has nothing to back up, so nothing shows until there are jobs
     return jobs.length ? `<div class="card"><h2>Save a copy of your records</h2>
-      <p class="note">${behind ? `<span class="warnline">${lastBackup ? `${behind} job${behind > 1 ? "s" : ""} not saved since ${fmtDate(lastBackup)}.` : "No copy saved yet."}</span> Your records are only on this phone.` : `Copy saved ${fmtDate(lastBackup)}.`}</p>
+      <p class="note">${behind ? `<span class="warnline">${lastBackup ? `${behind} job${behind > 1 ? "s" : ""} not saved since ${fmtDate(lastBackup)}.` : "No copy saved yet."}</span> Your records are only on this phone or tablet.` : `Copy saved ${fmtDate(lastBackup)}.`}</p>
       <button class="btn ghost" onclick="App.backup()">Save a copy</button></div>` : "";
   },
   async onlineLine(jobs) {
     const S = Sync.S;
-    if (S.problem === "signin") return ["warnline", "You've been signed out, so new jobs aren't saving online."];
+    if (S.problem === "signin") return ["warnline", "You've been logged out, so new jobs aren't saving online."];
     if (S.busy) return ["", S.left > 1 ? `Saving online. ${S.left} jobs to check.` : "Saving online."];
     let not = 0;
     for (const j of jobs) if (!(await Sync.isSaved(j))) not++;
@@ -1314,46 +1317,81 @@ const App = {
     if (turn === this.drawing && $("online") === spot) spot.innerHTML = html;
   },
 
-  async signIn() {
+  // 1/1/27 (Tom): "We should just have an email and password for them to log in." The code only comes when they make or change a password,
+  // because that's what proves the email is theirs. how: "login", "new", or "forgot" (that's also how a password gets changed)
+  async signIn(how) {
     const jobs = await DB.all("jobs"), was = localStorage.getItem("tw_email") || "";
-    let email = was, note = "We'll email you a 6-digit code. No password to remember.<br><br>Your records are private. Videos stay on this phone. The app never asks where you are.";
+    let email = was, password = "", note = "", step = how || (was ? "login" : "new");
+    const WHAT = {
+      login: { title: "Log in", text: "", label: "Password", fill: "current-password", go: "Log in", more: [["Forgot my password", "forgot"], ["Make a new account", "new"]] },
+      new: { title: "Make your account", text: "Your records are private. Videos stay on this phone or tablet.", label: "Make up a password (8 or more characters)", fill: "new-password", go: "Next", more: [["I already have an account", "login"]] },
+      forgot: { title: "Make a new password", text: "Never made one? This is the place. Your jobs stay right where they are.", label: "New password (8 or more characters)", fill: "new-password", go: "Next", more: [["Back to log in", "login"]] },
+    };
+    const ask = w => {
+      let mail, word, say;
+      return pop({ title: w.title, text: w.text,
+        body: `<form id="logForm" class="logform"><label for="logMail">Email</label><input id="logMail" name="username" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="you@example.com" value="${esc(email)}">
+          <label for="logWord">${w.label}</label><div class="logword"><input id="logWord" name="password" type="password" autocomplete="${w.fill}" autocapitalize="none" spellcheck="false" maxlength="200"><span role="button" tabindex="0" id="logShow" aria-pressed="false">Show</span></div>
+          <p class="warnline" id="logSay" role="alert">${esc(note)}</p><input type="submit" hidden></form>`,
+        ready: box => {
+          mail = box.querySelector("#logMail"); word = box.querySelector("#logWord"); say = box.querySelector("#logSay");
+          if (step !== "login" || password) word.value = password;
+          const show = box.querySelector("#logShow"), flip = () => { const on = word.type === "password"; word.type = on ? "text" : "password"; show.textContent = on ? "Hide" : "Show"; show.setAttribute("aria-pressed", on); };
+          show.onclick = flip; show.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } };
+          box.querySelector("#logForm").onsubmit = e => { e.preventDefault(); box.querySelector(".btn.gold").click(); };
+          mail.oninput = word.oninput = () => { say.textContent = ""; };
+          setTimeout(() => (mail.value ? word : mail).focus(), 50);
+        },
+        buttons: [{ text: w.go, cls: "gold", value: "go", check: () => {
+          email = mail.value.trim().toLowerCase(); password = word.value;
+          const wrong = !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(email) ? "Check the email address." : !password ? "Type your password." : step !== "login" && [...password].length < 8 ? "Use at least 8 characters for your password." : "";
+          say.textContent = wrong; if (wrong) (wrong === "Check the email address." ? mail : word).focus();
+          return !wrong;
+        } }, ...w.more.map(([text, value]) => ({ text, cls: "ghost", value })), { text: "Cancel", cls: "ghost", value: false }] }).then(a => { if (a.value && a.value !== "go") email = mail.value.trim().toLowerCase(); return a; });
+    };
+    const finish = async r => {
+      const same = Sync.on() && was === r.email;
+      localStorage.setItem("tw_email", r.email); localStorage.setItem("tw_hello", "1");
+      // the phone offers to remember it, so next time it's one tap
+      try { if (window.PasswordCredential) navigator.credentials.store(new PasswordCredential({ id: r.email, password })).catch(() => {}); } catch (e) {}
+      if (same) Sync.again(r); else Sync.begin(r);
+      $("popBox").innerHTML = "";
+      await this.home();
+      return true;
+    };
     while (true) {
-      const a = await pop({ title: "Your email", text: note, input: { type: "email", mode: "email", placeholder: "you@example.com", value: email },
-        buttons: [{ text: "Email me a code", cls: "gold", value: true }, { text: "Cancel", cls: "ghost", value: false }] });
-      if (!a.value) return false;
-      email = a.input.toLowerCase();
-      if (!email) continue;
+      const a = await ask(WHAT[step]);
+      note = "";
+      if (!a.value) { $("popBox").innerHTML = ""; return false; }
+      if (a.value !== "go") { step = a.value; password = ""; continue; }
       if (was && was !== email && jobs.length) {
-        const ok = await pop({ title: "Different email", text: `The ${jobs.length} job${jobs.length > 1 ? "s" : ""} on this phone will be added to <b>${esc(email)}</b>.<br><br>Last time it was ${esc(was)}.`,
+        const ok = await pop({ title: "Different email", text: `The ${jobs.length} job${jobs.length > 1 ? "s" : ""} on this phone or tablet will be added to <b>${esc(email)}</b>.<br><br>Last time it was ${esc(was)}.`,
           buttons: [{ text: "Use a different email", cls: "gold", value: false }, { text: "Yes, add them", cls: "ghost", value: true }] });
         if (!ok.value) continue;
       }
+      if (step === "login") {
+        busy("Logging in…");
+        try { const r = await Sync.logIn(email, password); unbusy(); return finish(r); } catch (e) { unbusy(); note = e.message; password = ""; continue; }
+      }
       busy("Sending your code…");
-      try { await Sync.askCode(email); } catch (e) { unbusy(); note = `<span class="warnline">${esc(e.message)}</span>`; continue; }
+      try { await Sync.askCode(email); } catch (e) { unbusy(); note = e.message; continue; }
       unbusy();
-      let line = `We sent it to <b>${esc(email)}</b>. If you don't see it, check your spam folder.`;
+      let line = `We sent it to <b>${esc(email)}</b>. If you don't see it, check your spam folder.<br><br>It's just this once, to make sure the email is yours.`;
       while (true) {
         const c = await pop({ title: "Type the code", text: line, input: { type: "text", mode: "numeric", placeholder: "6-digit code" },
-          buttons: [{ text: "Sign in", cls: "gold", value: "go" }, { text: "Send a new code", cls: "ghost", value: "again" }, { text: "Cancel", cls: "ghost", value: false }] });
+          buttons: [{ text: "Log in", cls: "gold", value: "go" }, { text: "Send a new code", cls: "ghost", value: "again" }, { text: "Cancel", cls: "ghost", value: false }] });
         if (!c.value) return false;
         if (c.value === "again") { note = "We'll send a new code."; break; }
-        busy("Signing in…");
-        try {
-          const r = await Sync.verify(email, c.input);
-          unbusy();
-          localStorage.setItem("tw_email", r.email);
-          Sync.begin(r);
-          this.home();
-          return true;
-        } catch (e) { unbusy(); line = `<span class="warnline">${esc(e.message)}</span>`; }
+        busy("Logging in…");
+        try { const r = await Sync.verify(email, c.input, password); unbusy(); return finish(r); } catch (e) { unbusy(); line = `<span class="warnline">${esc(e.message)}</span>`; }
       }
     }
   },
   async newPhone() {
     if (!Sync.S.ready) return this.restore();
-    const r = await pop({ title: "Bring your records over", text: "If you turned on online records, just sign in with the same email.",
-      buttons: [{ text: "Sign in", cls: "gold", value: "in" }, { text: "Use a saved copy (file)", cls: "ghost", value: "file" }, { text: "Cancel", cls: "ghost", value: false }] });
-    if (r.value === "in") return this.signIn();
+    const r = await pop({ title: "Bring your records over", text: "Log in with the same email and your jobs come right over.",
+      buttons: [{ text: "Log in", cls: "gold", value: "in" }, { text: "Use a saved copy (file)", cls: "ghost", value: "file" }, { text: "Cancel", cls: "ghost", value: false }] });
+    if (r.value === "in") return this.signIn("login");
     if (r.value === "file") return this.restore();
   },
   async accountCard(jobs) {
@@ -1370,7 +1408,8 @@ const App = {
       ${Sync.codes().length ? `<div class="card"><h2>Share codes</h2><p class="note" style="margin:0">Anybody with one of these can see that report.</p>${Sync.codes().map(c => `<div class="codeline"><button class="link" onclick="App.showCode('${c.code}')">${spaced(c.code)}</button><small>${esc(c.thing)}<br>${c.jobs} job${c.jobs === 1 ? "" : "s"}, made ${fmtDate(c.madeAt)}${c.address ? ". Shows the address" : ""}</small><button class="btn ghost" onclick="App.endCode('${c.code}')">Turn it off</button></div>`).join("")}</div>` : ""}
       <button class="btn gold" onclick="Sync.now()">Save now</button>
       <button class="btn ghost" onclick="App.backup()">Save a copy to a file</button>
-      <button class="btn ghost" onclick="App.signOut()">Sign out</button>
+      <button class="btn ghost" onclick="App.signIn('forgot')">Change my password</button>
+      <button class="btn ghost" onclick="App.signOut()">Log out</button>
       <button class="btn danger" onclick="App.deleteOnline()">Delete my online records</button>`;
     scrollTo(0, 0);
   },
@@ -1379,7 +1418,7 @@ const App = {
   async flipLookup(vin) {
     const from = this.screen, on = Sync.shares(vin), back = () => from === "account" ? this.account() : this.home();
     if (!Sync.on()) {
-      const r = await pop({ title: "Sign in first", text: "The VIN lookup shows the jobs you've saved online, so it needs online records turned on.", buttons: [{ text: "Turn on online records", cls: "gold", value: true }, { text: "Not now", cls: "ghost", value: false }] });
+      const r = await pop({ title: "Log in first", text: "The VIN lookup shows the jobs you've saved online, so it needs online records turned on.", buttons: [{ text: "Log in or make an account", cls: "gold", value: true }, { text: "Not now", cls: "ghost", value: false }] });
       if (r.value) await this.signIn();
       return;
     }
@@ -1395,8 +1434,8 @@ const App = {
     if (!on) await pop({ title: "The VIN lookup is on", text: out.jobs ? `<b>${out.jobs} finished job${out.jobs > 1 ? "s" : ""}</b> will show for this VIN.` : "Nothing shows yet. A job only shows once it's finished, saved online, and its VIN photo matched." });
   },
   async signOut() {
-    const r = await pop({ title: "Sign out?", text: "Your records stay on this phone and online. New jobs won't save online until you sign back in.",
-      buttons: [{ text: "Sign out", cls: "gold", value: true }, { text: "Stay signed in", cls: "ghost", value: false }] });
+    const r = await pop({ title: "Log out?", text: "Your records stay on this phone or tablet and online. New jobs won't save online until you log back in.",
+      buttons: [{ text: "Log out", cls: "gold", value: true }, { text: "Stay logged in", cls: "ghost", value: false }] });
     if (!r.value) return;
     await Sync.signOut();
     this.home();
@@ -2157,7 +2196,7 @@ ${body}</main></body></html>`;
   shareThing() { const things = [...new Set(this.rep.jobs.map(x => x.j.vehicle))]; return things.length > 2 ? `${things.length} things` : things.join(" and "); },
   async makeCode() {
     if (!Sync.on()) {
-      const r = await pop({ title: "Sign in first", text: "A share code shows a report you've saved online, so it needs online records turned on.", buttons: [{ text: "Turn on online records", cls: "gold", value: true }, { text: "Not now", cls: "ghost", value: false }] });
+      const r = await pop({ title: "Log in first", text: "A share code shows a report you've saved online, so it needs online records turned on.", buttons: [{ text: "Log in or make an account", cls: "gold", value: true }, { text: "Not now", cls: "ghost", value: false }] });
       if (r.value) { const rep = this.rep; if (await this.signIn()) { this.rep = rep; this.shareSetup(); } }
       return;
     }
@@ -2305,7 +2344,7 @@ ${body}</main></body></html>`;
     if (!pics.length) { await pop({ title: "Take a picture first", text: "You need at least one picture. More is better." }); return; }
     if (!sale.contact) { const r = await pop({ title: "No way to reach you?", text: "Somebody who scans the sign won't know how to get hold of you.", buttons: [{ text: "Add it", cls: "gold", value: false }, { text: "Leave it off", cls: "ghost", value: true }] }); if (!r.value) { $("sale-contact").focus(); return; } }
     if (!Sync.on()) {
-      const r = await pop({ title: "Sign in first", text: "Your for-sale page is online, so it needs online records turned on.", buttons: [{ text: "Turn on online records", cls: "gold", value: true }, { text: "Not now", cls: "ghost", value: false }] });
+      const r = await pop({ title: "Log in first", text: "Your for-sale page is online, so it needs online records turned on.", buttons: [{ text: "Log in or make an account", cls: "gold", value: true }, { text: "Not now", cls: "ghost", value: false }] });
       if (r.value) { await this.signIn(); if (Sync.on()) return this.saleForm(); }
       return;
     }
