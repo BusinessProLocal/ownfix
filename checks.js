@@ -201,6 +201,7 @@
   // Every open job, and everything finished from here on. Jobs finished before keep the rules they were finished under.
   const strict = job => !!job && (!job.closedAt || job.ver >= 6);
   function needs(job, kind) {
+    if (job && job.shop) return kind === "receipt"; // 1/1/27 (Tom): a shop did it. The shop's invoice is the proof, and nobody at the shop takes pictures.
     // equipment: before and after, the number unless there isn't one, the hours if it has a meter. No receipt.
     if (job && job.gear) return kind === "vin" ? !job.noVin : kind === "odo_start" ? !job.noMeter : kind === "before" || kind === "after";
     if (kind === "vin") return strict(job) || !!(job && job.ver >= 4 && job.vin);
@@ -216,6 +217,7 @@
   // has(kind) = how many of that photo; missing = names of the photos it still needs.
   function grade(job, has, missing) {
     if (!job.closedAt) return { grade: "open", why: [] };
+    if (job.shop && !missing.length) return { grade: job.seal && job.seal.state === "yes" ? "shopyes" : "shop", why: [] };
     if (missing.length) return { grade: "incomplete", why: missing.map(name => `Missing: ${name.toLowerCase()}`) };
     const checks = job.gear ? [...(job.noMeter ? [] : [["Hours", job.startCheck]]), ...(job.noVin ? [] : [["Serial number", job.vin ? job.vinCheck : "none"]])]
       : [["Starting miles", job.startCheck], ["Ending miles", job.endCheck], ["VIN", job.vin ? job.vinCheck : "none"]];
@@ -278,13 +280,44 @@
     "Protective gear: safety glasses, gloves, and a mask for dust.",
   ];
 
+  // ---------- a shop did it (1/1/27, Tom): "You snap the invoice and OwnFix reads it in." ----------
+  const pad = n => String(n).padStart(2, "0");
+  // the day the work got done. A shop's job can go in months later, so it goes by the invoice, not by when it was typed in.
+  const doneAt = job => job && job.doneOn ? Date.parse(job.doneOn + "T16:00:00Z") : job && job.closedAt;
+  const NAMED = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  function invoiceDate(text, now) {
+    const found = [];
+    for (const line of text.split(/\n+/)) {
+      const good = /\b(date|invoice|completed|closed|finished|ready|serviced?|out)\b/i.test(line), bad = /\b(due|next|expir\w*|warranty|valid|birth|dob|until|promised|sold|purchased|printed)\b/i.test(line);
+      const add = (y, m, d) => { y = Number(y); if (y < 100) y += 2000; const t = new Date(y, m - 1, d); if (m >= 1 && m <= 12 && t.getDate() === Number(d) && y >= 1980 && t.getTime() <= now) found.push({ on: `${y}-${pad(m)}-${pad(d)}`, rank: bad ? 0 : good ? 2 : 1 }); };
+      for (const m of line.matchAll(/(?<![\d/.-])(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})(?![\d/-])/g)) add(m[3], Number(m[1]), Number(m[2]));
+      for (const m of line.matchAll(/(?<!\d)(20\d\d|19\d\d)-(\d{1,2})-(\d{1,2})(?!\d)/g)) add(m[1], Number(m[2]), Number(m[3]));
+      for (const m of line.matchAll(/\b([A-Za-z]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?,? +(\d{4})\b/g)) { const n = NAMED.indexOf(m[1].slice(0, 3).toLowerCase()); if (n >= 0) add(m[3], n + 1, Number(m[2])); }
+    }
+    return (found.filter(f => f.rank).sort((a, b) => b.rank - a.rank)[0] || { on: "" }).on;
+  }
+  // What's printed on the invoice. Only what it's sure of: anything it can't find is left blank for them to fill in.
+  function readInvoice(text, { vin = "", now = Date.now() } = {}) {
+    text = String(text || ""); const out = { on: invoiceDate(text, now), miles: null, invoice: "", vin: "" }, miles = [];
+    for (const line of text.split(/\n+/)) {
+      if (/\b(next|due|every|interval|warranty|per|recommend\w*)\b/i.test(line)) continue;
+      for (const m of line.matchAll(/\b(?:odometer|odom|odo|mileage|miles|mi)\b[^\d\n]{0,18}(\d{1,3}(?:[,.]\d{3})+|\d{3,6})(?![\d/])/gi)) miles.push({ n: Number(m[1].replace(/\D/g, "")), out: /\bout\b/i.test(m[0]) });
+      for (const m of line.matchAll(/(?<![\d$.,/-])(\d{1,3}(?:,\d{3})+|\d{4,6})\s*(?:miles|mi)\b/gi)) miles.push({ n: Number(m[1].replace(/\D/g, "")) });
+      const no = !out.invoice && /\b(?:invoice|inv|repair order|work order|r\.?o\.?|w\.?o\.?|ticket)\b\s*(?:(?:number|num|no)\b\.?|#|:)[\s#:.]*([A-Z0-9][A-Z0-9-]{2,14})\b/i.exec(line);
+      if (no && /\d/.test(no[1]) && !/^\d{1,2}-\d{1,2}-\d{2,4}$/.test(no[1])) out.invoice = no[1].toUpperCase();
+    }
+    const best = miles.filter(m => m.n > 0 && m.n < 1000000).sort((a, b) => (b.out ? 1 : 0) - (a.out ? 1 : 0))[0];
+    if (best) out.miles = best.n;
+    const look = vinCheck(text, vin, true); out.vin = vin && look.result === "match" ? "match" : look.result === "other" && vin ? "other" : "";
+    return out;
+  }
   // a short number for a report. Same job, same number every time.
   function reportNo(id) { let h = 2166136261; for (const ch of String(id)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; return "OF-" + h.toString(36).toUpperCase().padStart(7, "0"); }
   // 12/31 (Tom): "the breakdown of the whole car. You have the VIN number." The same list on the lookup, the for-sale page, the sign and the ads.
   const carRows = car => !car ? [] : [["Trim", car.trim], ["Body", car.body], ["Engine", car.engine], ["Fuel", car.fuel], ["Drive", car.drive], ["Transmission", car.trans], ["Built in", car.built]].filter(([, v]) => v);
   // 12/31 (Tom): a phone number always has its dashes, however it was typed: 2075550100, (207) 555 0100, +1 207.555.0100
   const dashed = words => String(words == null ? "" : words).replace(/(^|[^\d-])(?:\+?1[ .-]?)?\(?(\d{3})\)?[ .-]*(\d{3})[ .-]*(\d{4})(?![\d-])/g, "$1$2-$3-$4");
-  const api = { dashed, carRows, reportNo, bestVin, sharpness, numbersSharp, readable, placeStamp, SHARP, HOUSE_SAFETY, AMAZON_TAG, SAFETY, GEAR_SAFETY, serialCheck, findSerial, needs, missingKinds, sameCar, grade, bigJump, odometerCheck, milesMatcher, lastKnownMiles, keyOf, vinCheckDigitOk, findVins, vinCheck, amazonLink, toolsUsedBefore };
+  const api = { doneAt, readInvoice, dashed, carRows, reportNo, bestVin, sharpness, numbersSharp, readable, placeStamp, SHARP, HOUSE_SAFETY, AMAZON_TAG, SAFETY, GEAR_SAFETY, serialCheck, findSerial, needs, missingKinds, sameCar, grade, bigJump, odometerCheck, milesMatcher, lastKnownMiles, keyOf, vinCheckDigitOk, findVins, vinCheck, amazonLink, toolsUsedBefore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.TWChecks = api;
 })(typeof self !== "undefined" ? self : this);

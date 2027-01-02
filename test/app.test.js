@@ -60,9 +60,10 @@ test("the location is only stamped on a house that turned it on, and never kept 
   const app = read("app.js");
   assert.match(app, /if \(!job\.any \|\| !job\.spot \|\| !navigator\.geolocation\) return;/);
   assert.equal((app.match(/watchPosition/g) || []).length, 1);
-  assert.equal((app.match(/getCurrentPosition/g) || []).length, 1);
+  assert.equal((app.match(/getCurrentPosition/g) || []).length, 2, "the house address, and Shops near me (1/1/27)");
+  assert.match(app, /\$\("shopNear"\)\.onclick = async[\s\S]{0,900}toFixed\(3\)/, "only when they tap it, and only about the block they're on");
   assert.match(app, /if \(open && j\.any && !j\.other\) h \+= this\.whereCard\(j\)/, "it only shows on a house job");
-  assert.equal((app.match(/\blat:/g) || []).length, 1, "only the address lookup sends it");
+  assert.equal((app.match(/\blat:/g) || []).length, 2, "only the address lookup and Shops near me send it");
   assert.doesNotMatch(app, /geo: /);
   assert.match(read("sync.js"), /const \{ away = \[\], place, spot, at, found, \.\.\.rest \}/, "it stays on this phone");
   assert.equal((app.match(/clean: true, hash/g) || []).length, 2, "every new photo and video is marked clean");

@@ -6,16 +6,20 @@
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = n => Number(n).toLocaleString("en-US");
   const J = typeof module !== "undefined" && module.exports ? require("./joblist.js") : root.TWJobs;
-  const NAMES = { gold: "GOLD RECORD", solid: "SOLID RECORD", photo: "PHOTO RECORD", notverified: "NOT VERIFIED", waiting: "WAITING TO BE CHECKED", incomplete: "INCOMPLETE RECORD" };
+  const NAMES = { gold: "GOLD RECORD", solid: "SOLID RECORD", photo: "PHOTO RECORD", notverified: "NOT VERIFIED", waiting: "WAITING TO BE CHECKED", incomplete: "INCOMPLETE RECORD", shop: "SHOP RECORD", shopyes: "SHOP VERIFIED" };
+  // 1/1/27 (Tom): the shop's seal. It comes from our server, only after the shop itself said yes.
+  const sealBox = seal => `<div class="seal"><i aria-hidden="true">&#10003;</i><div><b>Shop Verified</b><span translate="no">${esc(seal.name)}</span><small>${esc([seal.kind, seal.town].filter(Boolean).join(", "))}</small></div></div>`;
+  const whoDid = jobs => { const shops = jobs.filter(j => j.shop).length; return !shops ? "done by the owner" : shops === jobs.length ? "done by a shop" : "some by the owner and some by a shop"; };
+  const shopWord = jobs => jobs.some(j => j.shop) ? `<p>For work a shop did, the owner took a picture of the invoice. <b>Shop Verified</b> means we got hold of the shop at the phone number Google has for it, and the shop said yes, they did that job.</p>` : "";
   const KINDS = ["odo_start", "vin", "before", "receipt", "after", "odo_end"];
   function jobCard(row, vin) {
     const job = { ...row, vin, closedAt: 1 }, n = k => row.has[k] || 0;
     const missing = KINDS.filter(k => C.needs(job, k) && !n(k)), { grade } = C.grade(job, n, missing);
     const same = row.startMiles === row.endMiles || row.endMiles == null, day = new Date(row.on + "T12:00:00").toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
     const at = row.startMiles == null ? "" : ` at ${num(row.startMiles)}${same ? "" : ` to ${num(row.endMiles)}`} miles`;
-    const ticks = [["VIN matched the photo", row.vinCheck === "verified"], ["Starting miles matched the photo", row.startCheck === "verified"], ["Ending miles matched the photo", row.endCheck === "verified"],
+    const ticks = row.shop ? [["Invoice from the shop", n("receipt") > 0], ["VIN is on the invoice", row.vinCheck === "verified"], ["The shop said they did this job", !!row.seal]] : [["VIN matched the photo", row.vinCheck === "verified"], ["Starting miles matched the photo", row.startCheck === "verified"], ["Ending miles matched the photo", row.endCheck === "verified"],
       ["Before photos", n("before") > 0], ["Photos or video of the work", n("during") + n("video") + n("oldpart") + n("newpart") > 0], ["After photos", n("after") > 0], [n("receipt") || !row.noParts ? "Receipt" : "No parts bought", n("receipt") > 0 || row.noParts]];
-    return `<section class="job"><h2>${esc(row.title)}</h2><p>${esc(day + at)}</p><span class="pill ${grade}">${NAMES[grade] || ""}</span>
+    return `<section class="job"><h2>${esc(row.title)}</h2><p>${esc(day + at)}</p>${row.seal ? sealBox(row.seal) : `<span class="pill ${grade}">${NAMES[grade] || ""}</span>`}
       <ul class="ticks">${ticks.map(([t, ok]) => `<li><i aria-hidden="true">${ok ? "&#10003;" : ""}</i><span>${t}${ok ? "" : " (no)"}</span></li>`).join("")}</ul></section>`;
   }
   // ---- 12/31 (Tom): every VIN has something. Factory details and recalls, free from the U.S. government ----
@@ -40,13 +44,13 @@
   function results(out, facts) {
     const about = facts ? factsHtml(facts, out.vin) : "", name = facts && facts.car ? carTitle(facts.car) : "";
     if (!out.jobs.length) return `${name ? `<section class="car"><h2>${esc(name)}</h2><b>${esc(out.vin)}</b></section>` : ""}${about}<section><h2>${facts ? "No OwnFix jobs to show" : "Nothing to show for this VIN"}</h2><p>Either it isn't in OwnFix, or the owner hasn't turned on the lookup.</p><p>Buying it? Ask the seller to send you their OwnFix Report.</p></section>`;
-    return `<section class="car"><h2>${esc(name || "This vehicle")}</h2><b>${esc(out.vin)}</b><p>${out.jobs.length} finished job${out.jobs.length > 1 ? "s" : ""}, done by the owner</p></section>
+    return `<section class="car"><h2>${esc(name || "This vehicle")}</h2><b>${esc(out.vin)}</b><p>${out.jobs.length} finished job${out.jobs.length > 1 ? "s" : ""}, ${whoDid(out.jobs)}</p></section>
       ${out.jobs.map(j => jobCard(j, out.vin)).join("")}
-      <section><h2>Good to know</h2><p>The owner did this work and took the photos. OwnFix checks the VIN and miles against them. We don't inspect the vehicle, and there may be other work that isn't here.</p><p>Want to see the photos and receipts? Ask the owner for their OwnFix Report.</p></section>${about}`;
+      <section><h2>Good to know</h2>${shopWord(out.jobs)}<p>${out.jobs.some(j => j.shop) ? "Everything else, the owner did and took the photos." : "The owner did this work and took the photos."} OwnFix checks the VIN and miles against them. We don't inspect the vehicle, and there may be other work that isn't here.</p><p>Want to see the photos and receipts? Ask the owner for their OwnFix Report.</p></section>${about}`;
   }
   // ---- a share code's report ----
   const CALLED = { odo_start: "Starting miles", vin: "VIN photo", before: "Before", oldpart: "Old part", during: "The work", newpart: "New part", video: "Video", receipt: "Receipt", after: "After", odo_end: "Ending miles" };
-  const called = (job, kind) => (job.any && kind === "vin" && "House number") || (job.gear && { odo_start: "Hour meter", vin: "Serial number" }[kind]) || CALLED[kind] || "Photo";
+  const called = (job, kind) => (job.shop && kind === "receipt" && "Invoice") || (job.any && kind === "vin" && "House number") || (job.gear && { odo_start: "Hour meter", vin: "Serial number" }[kind]) || CALLED[kind] || "Photo";
   // 12/28: dates and times read the way they did where the work got done, the same as on the pictures, wherever the buyer is
   let zone; const inZone = o => { try { return new Intl.DateTimeFormat("en-US", { ...o, timeZone: zone }); } catch (e) { return new Intl.DateTimeFormat("en-US", o); } };
   const day = t => inZone({ month: "long", day: "numeric", year: "numeric" }).format(new Date(t));
@@ -56,6 +60,7 @@
   function shareJob(job, code) {
     const n = k => job.has[k] || 0, missing = C.missingKinds(job, KINDS, n), { grade } = C.grade(job, n, missing), span = J.spanText(J.workSpan(job.times));
     const mi = !job.gear && job.startMiles != null, moved = job.endMiles != null && job.endMiles !== job.startMiles, pics = job.files.filter(f => f.type === "image/jpeg"), vids = job.files.filter(f => f.type !== "image/jpeg");
+    if (job.shop) return shopJob(job, code, pics, grade);
     const rows = [[job.any ? "For" : job.gear && !job.quick ? "Equipment" : "Vehicle", job.vehicle], job.vin && !job.any && [job.gear ? "Serial number" : "VIN", job.vin], job.place && ["Address", `${job.place}${job.word ? ` (${job.word})` : ""}`],
       mi && ["Miles", `${num(job.startMiles)}${moved ? ` to ${num(job.endMiles)}` : ""}`], job.gear && !job.noMeter && job.startMiles != null && ["Hours", num(job.startMiles)], ["Started", stamp(job.startedAt)], ["Finished", stamp(job.closedAt)],
       span && ["Before to after photos", span], (job.parts || []).length && ["Part numbers", job.parts.join(", ")], job.noSwap && ["Replaced", "Nothing was replaced"], job.noParts && ["Parts", "No parts bought"], (job.tools || []).length && ["Tools used", job.tools.join(", ")]].filter(Boolean);
@@ -71,6 +76,14 @@
       ${left > 0 || more > 0 ? `<p class="cap">The owner left out ${[left > 0 && `${left} picture${left > 1 ? "s" : ""}`, more > 0 && `${more} video${more > 1 ? "s" : ""}`].filter(Boolean).join(" and ")}.</p>` : ""}
       ${job.files.length ? `<details><summary>Fingerprints</summary><p class="fp">Each picture and video is fingerprinted when it's taken. If somebody has the original, its fingerprint has to match.<br>${job.files.map(f => `${esc(called(job, f.kind))}, ${esc(stamp(f.takenAt))}: ${esc(f.hash)}`).join("<br>")}</p></details>` : ""}</section>`;
   }
+  function shopJob(job, code, pics, grade) {
+    const rows = [[job.any ? "For" : job.gear ? "Equipment" : "Vehicle", job.vehicle], job.vin && !job.any && [job.gear ? "Serial number" : "VIN", job.vin], ["Done on", day(C.doneAt(job))], job.startMiles != null && [job.gear ? "Hours on the invoice" : "Miles on the invoice", num(job.startMiles)], job.invoice && ["Invoice number", job.invoice], (job.parts || []).length && ["Part numbers", job.parts.join(", ")], job.seal && ["The shop said yes", day(job.seal.at)]].filter(Boolean);
+    return `<section class="job"><h2>${esc(job.title)}</h2><p>Done by a shop, ${esc(day(C.doneAt(job)))}</p>${job.seal ? sealBox(job.seal) : `<span class="pill ${grade}">${NAMES[grade] || ""}</span><p class="cap">The shop hasn't confirmed this one.</p>`}
+      <dl>${rows.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl>
+      ${job.vinCheck === "verified" ? `<ul class="ticks"><li><i aria-hidden="true">&#10003;</i><span>The VIN is on the invoice</span></li></ul>` : ""}
+      ${job.notes ? `<h3>Notes</h3><p class="notes">${esc(job.notes)}</p>` : ""}
+      ${pics.length ? `<h3>The invoice</h3><div class="pics">${pics.map(f => `<figure><button type="button" class="pic" data-pic="${Number(f.n)}" aria-label="Invoice, see it bigger"><img src="${fileUrl(code, f.n)}" alt="Invoice" loading="lazy"></button><figcaption><b>Invoice</b><br>${esc(stamp(f.takenAt))}</figcaption></figure>`).join("")}</div>` : `<p class="cap">The owner left out the picture of the invoice.</p>`}</section>`;
+  }
   // ---- 12/31 (Tom): a for-sale page. The pictures and price on top, then every job under it ----
   function saleTop(report, code) {
     const s = { ...report.sale, contact: C.dashed(report.sale.contact) }, gear = report.jobs.some(j => j.gear && !j.quick), phone = (/(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}/.exec(s.contact || "") || [""])[0], tel = phone.replace(/\D/g, "");
@@ -81,14 +94,14 @@
       ${more.length ? `<section>${more.map(([t, words]) => `<h3>${t}</h3><p class="notes" translate="no">${esc(words)}</p>`).join("")}</section>` : ""}
       ${(s.equip || []).length ? `<section><h2>What it has</h2><ul class="has">${s.equip.map(x => `<li>${esc(x)}</li>`).join("")}</ul><p class="cap">Listed by the seller.</p></section>` : ""}
       <div id="built"></div>
-      <section class="car"><h2>The work the owner did</h2><p>${report.jobs.length} finished job${report.jobs.length === 1 ? "" : "s"}, with the photos and dates.</p><button type="button" class="plain" id="print">Print or save it</button></section>`;
+      <section class="car"><h2>${report.jobs.some(j => j.shop) ? "The work that's been done" : "The work the owner did"}</h2><p>${report.jobs.length} finished job${report.jobs.length === 1 ? "" : "s"}, with the photos and dates.</p><button type="button" class="plain" id="print">Print or save it</button></section>`;
   }
   function shareReport(report, code) {
     zone = report.zone || undefined;
-    const jobs = report.jobs.slice().sort((a, b) => b.closedAt - a.closedAt), any = jobs.some(j => !j.gear);
-    return `${report.sale ? saleTop(report, code) : `<section class="car"><h2>OwnFix Report</h2><b class="thing">${esc(report.thing)}</b><p>${jobs.length} finished job${jobs.length === 1 ? "" : "s"}, done by the owner. Shared ${esc(day(report.madeAt))}.</p><button type="button" class="plain" id="print">Print or save it</button></section>`}
+    const jobs = report.jobs.slice().sort((a, b) => C.doneAt(b) - C.doneAt(a)), any = jobs.some(j => !j.gear);
+    return `${report.sale ? saleTop(report, code) : `<section class="car"><h2>OwnFix Report</h2><b class="thing">${esc(report.thing)}</b><p>${jobs.length} finished job${jobs.length === 1 ? "" : "s"}, ${whoDid(jobs)}. Shared ${esc(day(report.madeAt))}.</p><button type="button" class="plain" id="print">Print or save it</button></section>`}
       ${jobs.map(j => shareJob(j, code)).join("")}
-      <section><h2>Good to know</h2><p>The owner did this work and took the photos and videos with the camera inside the OwnFix app. The app stamps the date and time.${any ? " It checks the VIN and miles against the photos." : ""} We don't inspect anything, and there may be other work that isn't here.</p>${report.sale ? `<p>The seller wrote the price and the ad, and picked the pictures at the top. OwnFix isn't part of the sale. See the vehicle and check the title before you pay anybody.</p>` : ""}</section>`;
+      <section><h2>Good to know</h2>${shopWord(jobs)}<p>${jobs.some(j => j.shop) ? "Everything else, the owner did. The photos and videos were taken with" : "The owner did this work and took the photos and videos with"} the camera inside the OwnFix app. The app stamps the date and time.${any ? " It checks the VIN and miles against the photos." : ""} We don't inspect anything, and there may be other work that isn't here.</p>${report.sale ? `<p>The seller wrote the price and the ad, and picked the pictures at the top. OwnFix isn't part of the sale. See the vehicle and check the title before you pay anybody.</p>` : ""}</section>`;
   }
   // 12/31 (Tom): the factory breakdown on a for-sale page, read off the VIN
   function builtHtml(car, vin, sale = {}) { // the owner can change what the VIN said, and then the page says so

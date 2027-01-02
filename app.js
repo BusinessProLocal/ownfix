@@ -76,7 +76,7 @@ const miles = n => (n == null || n === "") ? "—" : Number(n).toLocaleString() 
 const hours = n => (n == null || n === "") ? "—" : Number(n).toLocaleString() + (Number(n) === 1 ? " hour" : " hours");
 const meter = x => x && x.gear ? hours : miles; // equipment runs on hours
 const MOVES = ["before", "oldpart", "during", "newpart", "receipt", "after"]; // the boxes a picture can move between
-const nameOf = (job, kind) => (job && job.any && kind === "vin" && "House number") || (job && job.gear && !job.quick && { odo_start: "Hour meter", vin: "Serial number" }[kind]) || KINDS[kind].name;
+const nameOf = (job, kind) => (job && job.shop && kind === "receipt" && "Invoice") || (job && job.any && kind === "vin" && "House number") || (job && job.gear && !job.quick && { odo_start: "Hour meter", vin: "Serial number" }[kind]) || KINDS[kind].name;
 const $ = id => document.getElementById(id);
 async function sha256(blob) {
   if (!crypto.subtle) return "";
@@ -318,6 +318,22 @@ const OCR = {
     for (let i = 0; i < n; i++) { const v = clamp((Y[i] - lo) * 255 / (hi - lo)); a[i * 4] = a[i * 4 + 1] = a[i * 4 + 2] = flip ? 255 - v : v; }
     g.putImageData(d, 0, 0);
     return new Promise(done => c.toBlob(done, "image/png"));
+  },
+  // 1/1/27 (Tom): a whole page of words, like a shop's invoice
+  async page(photo) {
+    if (!this.worker && Date.now() - this.failedAt < 300000) return "";
+    const limit = ms => new Promise((_, no) => setTimeout(() => no(new Error("timeout")), ms));
+    let text = ""; this.reading++;
+    try {
+      const w = await Promise.race([this.load(), limit(20000)]).catch(e => { this.failedAt = Date.now(); throw e; });
+      await w.setParameters({ tessedit_char_whitelist: "", tessedit_pageseg_mode: "4", classify_enable_learning: "0" });
+      const a = photo.area;
+      for (const [pic, opts] of [[photo.blob, a ? { rectangle: { left: 0, top: 0, width: a.w, height: a.h } } : {}], [await this.sharpen(photo.blob, a, { plain: true }), {}]]) {
+        const r = await Promise.race([w.recognize(pic, opts), limit(30000)]);
+        text += "\n" + ((r && r.data && r.data.text) || "");
+      }
+    } catch (e) { /* no signal the first time, or too slow: they type it in */ } finally { this.reading--; }
+    return text.trim();
   },
   // good(text) = this reading settles it. If not, it tries the sharpened picture before giving up.
   async read(photoOrBlob, whitelist, good, whole) { // whole: no box on the camera, so look all over the photo
@@ -791,7 +807,7 @@ const carRoom = () => Math.min(CAR_MAX, FREE_CARS + (Buy.have().cars || 0)), isF
 // Off for everybody until Google's payment setup is done. ownfixapp.com/?try=1 turns on the test version on one phone: every button works
 // and nothing is charged. ?try=0 turns it back off.
 const Buy = {
-  ITEMS: { car: { name: "One more vehicle", price: "$5" }, quick: { name: "Quick For Sale Package", price: "$4.99" }, everyday: { name: "Everyday For Sale Package", price: "$19.99" }, classic: { name: "Classic For Sale Package", price: "$29.99" } },
+  ITEMS: { car: { name: "One more vehicle", price: "$5" }, quick: { name: "Quick For Sale Package", price: "$4.99" }, everyday: { name: "Everyday For Sale Package", price: "$19.99" }, classic: { name: "Classic For Sale Package", price: "$29.99" }, check: { name: "One more shop check", price: "$1.99" } },
   on: () => localStorage.getItem("tw_try") === "1",
   have() { try { return JSON.parse(localStorage.getItem("tw_bought")) || {}; } catch (e) { return {}; } },
   fromLink() { const t = new URLSearchParams(location.search).get("try"); if (t === null) return; if (t === "1") localStorage.setItem("tw_try", "1"); else localStorage.removeItem("tw_try"); history.replaceState(null, "", location.pathname); },
@@ -801,6 +817,8 @@ const Buy = {
     const r = await pop({ title: it.name, text: `<b style="font-size:26px">${it.price}</b><br>One time.<br><br><b>Test version:</b> nothing gets charged.`, buttons: [{ text: "Buy it (test)", cls: "gold", value: true }, { text: "Not now", cls: "ghost", value: false }] });
     if (!r.value) return false;
     if (key === "car") localStorage.setItem("tw_bought", JSON.stringify({ ...this.have(), cars: (this.have().cars || 0) + 1 }));
+    const more = { check: 1, everyday: 3, classic: 3 }[key]; // 1/1/27 (Tom): a few shop checks come with the For Sale package
+    if (more) localStorage.setItem("tw_bought", JSON.stringify({ ...this.have(), checks: (this.have().checks || 0) + more }));
     return true;
   },
 };
@@ -820,9 +838,9 @@ function status(job, photos) {
   const missing = C.missingKinds(job, ORDER, n);
   const total = ORDER.filter(k => needed(job, k)).length;
   const days = Math.floor(((job.closedAt || Date.now()) - job.startedAt) / DAY) + 1;
-  const { grade, why } = C.grade(job, n, missing.map(k => nameOf(job, k)));
+  const { grade, why } = C.grade(job.shop ? { ...job, seal: Sync.seal(job.id) } : job, n, missing.map(k => nameOf(job, k)));
   const [cls, name] = { open: ["p-open", `OPEN · day ${days}${days > 7 ? " (over a week)" : " of 7"}`], incomplete: ["p-inc", "INCOMPLETE RECORD"], notverified: ["p-nv", "NOT VERIFIED"],
-    waiting: ["p-wait", "WAITING TO BE CHECKED"], solid: ["p-solid", "SOLID RECORD"], photo: ["p-solid", "PHOTO RECORD"], gold: ["p-gold", "GOLD RECORD"] }[grade];
+    waiting: ["p-wait", "WAITING TO BE CHECKED"], solid: ["p-solid", "SOLID RECORD"], photo: ["p-solid", "PHOTO RECORD"], gold: ["p-gold", "GOLD RECORD"], shop: ["p-shop0", "SHOP RECORD"], shopyes: ["p-shop", "SHOP VERIFIED"] }[grade];
   const pill = `<span class="pill ${cls}">${name}</span>`, gold = grade === "gold";
   return { missing, total, days, pill, gold, n, grade, name, why };
 }
@@ -1095,11 +1113,28 @@ function placeInfo(j, photos) {
 }
 // 12/26 (Tom): the facts of the job with a check mark by each one: when, how long, where, then the photos
 function confirmed(j, s, photos, span) {
+  if (j.shop) return shopTicks(j, s);
   const at = placeInfo(j, photos), time = j.closedAt ? J.timeCheck(j.title, J.workSpan(photos.concat(j.away || []))) : null;
   return tick(true, `Started ${fmt(j.startedAt)}`)
     + (j.closedAt ? tick(true, `Finished ${fmt(j.closedAt)}`, [span && !time && `${span} from the before to the after photos`, s.days > 1 && `${s.days} days`].filter(Boolean).join(", ")) : tick(false, "Finished", "Not finished yet", `App.finish('${j.id}')`))
     + (time ? tick(time.ok, "Enough time to do the job", `${span} from the before to the after photos.${time.ok ? "" : ` We'd expect at least ${time.least} min.`}`) : "")
     + (at ? tick(at.ok, at.place, at.word) : "") + doneList(j, s);
+}
+// ---- 1/1/27 (Tom): Shop Verified ----
+const dayOf = on => on ? new Date(on + "T12:00:00").toLocaleDateString([], { month: "long", day: "numeric", year: "numeric" }) : "";
+const sealBox = seal => `<div class="seal"><i aria-hidden="true">&#10003;</i><div><b>Shop Verified</b><span translate="no">${esc(seal.name)}</span><small translate="no">${esc([seal.kind, seal.town].filter(Boolean).join(", "))}</small></div></div>`;
+// where the check is, in one sentence
+function sealWord(seal) {
+  if (!seal) return "We haven't asked the shop yet";
+  const when = seal.sendAt ? new Date(seal.sendAt).toLocaleString([], { weekday: "long", hour: "numeric", minute: "2-digit" }) : "", called = seal.way === "call";
+  return { yes: "The shop said yes, they did this job", no: "The shop said this wasn't their job", queued: called ? `They're closed right now. We'll call them ${when}` : `They're closed right now. We'll text them ${when}`,
+    sent: called ? "We're calling them now" : "We texted them. Waiting for a yes", noanswer: "We called, and nobody pressed yes or no", failed: seal.why === "stop" ? "This shop asked us not to contact them" : "It didn't go through" }[seal.state] || "";
+}
+function shopTicks(j, s) {
+  const seal = Sync.seal(j.id);
+  return tick(s.n("receipt") > 0, "Invoice from the shop", s.n("receipt") ? "" : "Still needed") + tick(!!j.doneOn, "Date on the invoice", dayOf(j.doneOn))
+    + (j.vin && !j.any ? tick(j.vinCheck === "verified", j.gear ? "Serial number is on the invoice" : "VIN is on the invoice", j.vinCheck === "verified" ? "" : "We couldn't find it in the picture") : "")
+    + tick(!!seal && seal.state === "yes", seal && seal.state === "yes" ? `Verified by ${seal.name}` : "The shop said yes", seal && seal.state === "yes" ? fmtDate(seal.at) : sealWord(seal));
 }
 function doneList(j, s) {
   const checkOf = { odo_start: j.startCheck, odo_end: j.endCheck, vin: j.vinCheck };
@@ -1173,7 +1208,7 @@ const App = {
     const thumb = stills.find(p => p.kind === "after") || stills.find(p => p.kind === "before") || stills[0], span = J.spanText(J.workSpan(ph.concat(j.away || [])));
     return `<button class="jobrow" onclick="App.job('${j.id}')">
         <div class="thumb">${thumb ? `<img src="${this.url(thumb.blob)}" alt="">` : "No photo"}</div>
-        <div><b>${esc(j.title)}</b><small>${j.closedAt ? `${fmtDate(j.closedAt)}${span ? " &middot; " + span : ""}` : `Started ${fmtDate(j.startedAt)}`}</small>${named ? `<small>${esc(j.vehicle)}</small>` : ""}${s.pill}</div></button>`;
+        <div><b>${esc(j.title)}</b><small>${j.closedAt ? `${fmtDate(C.doneAt(j))}${span ? " &middot; " + span : ""}` : `Started ${fmtDate(j.startedAt)}`}</small>${named ? `<small>${esc(j.vehicle)}</small>` : ""}${s.pill}</div></button>`;
   },
   // on My jobs: the job, and under it a check box and its own Print button
   async jobLine(j, named) {
@@ -1198,7 +1233,7 @@ const App = {
     scrollTo(0, 0);
   },
 
-  back() { return this.screen === "share" ? this.shareBack() : this.screen === "saleequip" ? this.equipDone() : this.screen === "saleform" && (Sales.get(vehicle()) || {}).code ? this.sell() : this.screen === "report" ? (this.rep && this.rep.sharing ? this.record(true) : this.jobs()) : this.screen === "pick" ? this.startNew() : this.home(); }, // from a report, back to where he picked the jobs
+  back() { return this.screen === "share" ? this.shareBack() : this.screen === "saleequip" ? this.equipDone() : this.screen === "saleform" && (Sales.get(vehicle()) || {}).code ? this.sell() : this.screen === "report" ? (this.rep && this.rep.sharing ? this.record(true) : this.jobs()) : this.screen === "pick" ? this.startNew() : this.screen === "shop" ? this.job(this.onJob) : this.home(); }, // from a report, back to where he picked the jobs
   async home() {
     this.go("home"); this.then = false;
     const v = vehicle();
@@ -1244,7 +1279,7 @@ const App = {
       const show = rows.slice(0, 5);
       h += `<h2 class="head">Recent jobs</h2>` + show.map(({ j, s, span, thumb }) => `<button class="jobrow" onclick="App.job('${j.id}')">
         <div class="thumb">${thumb ? `<img src="${this.url(thumb.blob)}" alt="">` : "No photo"}</div>
-        <div><b>${esc(j.title)}</b><small>${j.closedAt ? `${fmtDate(j.closedAt)}${span ? " &middot; " + span : ""}` : `Started ${fmtDate(j.startedAt)}`}</small>${!v ? `<small>${esc(j.vehicle)}</small>` : ""}${s.pill}</div></button>`).join("");
+        <div><b>${esc(j.title)}</b><small>${j.closedAt ? `${fmtDate(C.doneAt(j))}${span ? " &middot; " + span : ""}` : `Started ${fmtDate(j.startedAt)}`}</small>${!v ? `<small>${esc(j.vehicle)}</small>` : ""}${s.pill}</div></button>`).join("");
       if (v && jobs.some(j => j.closedAt && C.sameCar(j, v))) h += (Buy.on() && (!v.any || v.other) ? `<button class="btn navy" onclick="App.sell()">For Sale Package</button>` : "") + `<button class="btn ghost" onclick="App.record()">OwnFix Report (for selling)</button>`;
       if (v && !v.gear && v.vin && (Sync.on() || Sync.S.ready) && jobs.some(j => j.closedAt && j.vin === v.vin)) h += this.lookupSwitch(v.vin);
     } else {
@@ -1740,7 +1775,14 @@ const App = {
   async moreRoom() { const from = this.screen; if (!(await Buy.ask("car"))) return; if (from === "where") { await this.startNew(); return; } return this.editVehicle(true); },
   workOn(n) { localStorage.setItem("tw_car", String(n)); return this.newJob(); },
   addThing(kind) { this.then = true; return this.editVehicle(true, kind); },
-  async newJob() {
+  // 1/1/27 (Tom): the first question on every new job, so nobody has to know about Shop Verified ahead of time
+  async newJob(mine) {
+    if (!mine) {
+      this.atWork(vehicle());
+      const r = await pop({ title: "Who did the work?", text: "If a shop did it, all you need is the invoice.", buttons: [{ text: "I did it", cls: "gold", value: "me" }, { text: "A shop did it", cls: "navy", value: "shop" }, { text: "Cancel", cls: "ghost", value: "" }] });
+      if (!r.value) return this.startNew();
+      if (r.value === "shop") return this.startShop();
+    }
     this.go("pick");
     const last = {}, on = vehicle() || {}, gear = on.any ? "any" : !!on.gear;
     for (const j of (await DB.all("jobs")).filter(x => x.closedAt).sort((a, b) => a.closedAt - b.closedAt)) {
@@ -1776,18 +1818,18 @@ const App = {
     this.atWork(v, picked);
     const t = await pop({ title: "New job", text: fromList ? "Add anything else, like front or rear, or just tap Next." : "What are you doing?", input: { placeholder: v.other ? "Cleaned the filter" : v.any ? "New furnace filter" : v.gear ? "Blades sharpened" : "Transmission fluid change, front and rear", value: picked || "" },
       buttons: [{ text: "Next", cls: "gold", value: true }, { text: "Cancel", cls: "ghost", value: false }] });
-    if (!t.value || !t.input) return this.newJob();
+    if (!t.value || !t.input) return this.newJob(true);
     this.atWork(v, t.input);
     // 12/16 (Tom): watch the how-to videos BEFORE the wrench comes out, then start the job.
     while (true) {
       const w = await pop({ title: t.input, text: `${esc(v.name)}<br><br>Watch how others did this job first, then start yours.`,
         buttons: [{ text: "\u25B6 Watch how-to videos", cls: "yt", value: "yt" }, { text: "Start job", cls: "gold", value: "go" }, { text: "Cancel", cls: "ghost", value: false }] });
-      if (!w.value) return this.newJob();
+      if (!w.value) return this.newJob(true);
       if (w.value === "go") break;
       window.open(howToUrl({ vehicle: v.name, title: t.input }), "_blank", "noopener");
     }
     const how = v.gear ? "yes" : await this.askVerify(), quick = how === "quick";
-    if (!how) return this.newJob();
+    if (!how) return this.newJob(true);
     // 12/26 (Tom): it opens the job card, not the camera. He picks what to do from there; tap() keeps the photos in order.
     const job = { id: uid(), ver: 7, title: t.input, vehicle: v.name, vin: quick ? "" : v.vin || "",
       ...(quick ? { quick: true, gear: true, noVin: true, noMeter: true } : {}), ...(v.gear ? { gear: true, ...(v.other ? { other: true } : {}), ...(v.any ? { any: true, ...Object.fromEntries(["place", "spot", "at", "found"].filter(k => v[k]).map(k => [k, v[k]])) } : {}), ...(v.noMeter ? { noMeter: true } : {}), ...(v.noVin ? { noVin: true } : {}) } : {}),
@@ -1795,6 +1837,167 @@ const App = {
     await DB.put("jobs", job);
     return this.job(job.id);
   },
+  // ---------------- a shop did it (1/1/27, Tom) ----------------
+  async startShop() {
+    const v = vehicle();
+    if (!localStorage.getItem("tw_shop_seen")) {
+      await pop({ title: "How Shop Verified works", body: [["Snap the invoice", "We read it in, and you check it."], ["Pick the shop", "We find it and its phone number on Google."], ["We ask the shop", "They get a text or a call: did you do this job? When they say yes, your job gets their seal."]].map(([t, s], i) => `<div class="step"><i>${i + 1}</i><div><b>${t}</b><small>${s}</small></div></div>`).join("") + `<p class="note">The shop doesn't take pictures and never pays.</p>`, buttons: [{ text: "Got it", cls: "gold", value: true }] });
+      localStorage.setItem("tw_shop_seen", "1");
+    }
+    const job = { id: uid(), ver: 7, shop: true, title: "", vehicle: v.name, vin: v.vin || "", ...(v.gear ? { gear: true, ...(v.other ? { other: true } : {}), ...(v.any ? { any: true } : {}) } : {}),
+      startedAt: Date.now(), closedAt: null, startMiles: null, endMiles: null, notes: "", tools: [] };
+    await DB.put("jobs", job);
+    if (!(await Cam.shoot(job, "receipt", { min: 1 }))) { await this.wipe(job.id); return this.home(); }
+    await this.readInvoice(job.id);
+    return this.job(job.id);
+  },
+  // Fills in what it can read, and never writes over something they typed
+  async readInvoice(id) {
+    const j = await DB.get("jobs", id), pics = (await DB.photosFor(id)).filter(p => p.kind === "receipt");
+    busy("Reading the invoice…");
+    let text = ""; for (const p of pics.slice(0, 3)) text += "\n" + await OCR.page(p);
+    unbusy();
+    const got = C.readInvoice(text, { vin: j.gear ? "" : j.vin }), jobs = J.fromInvoice(text, j.any ? "any" : !!j.gear);
+    if (!j.title && jobs.length) j.title = jobs.join(", ");
+    if (!j.doneOn && got.on) j.doneOn = got.on;
+    if (j.startMiles == null && got.miles != null && !j.any) j.startMiles = got.miles;
+    if (!j.invoice && got.invoice) j.invoice = got.invoice;
+    const same = j.gear ? !j.any && j.vin && C.serialCheck(text, j.vin, true).result === "match" : got.vin === "match";
+    if (same) j.vinCheck = "verified"; else delete j.vinCheck;
+    await DB.put("jobs", j);
+    if (got.vin === "other") await pop({ title: "Is this the right invoice?", text: `The VIN on it doesn't look like the one on your ${esc(j.vehicle)}. If it's for a different vehicle, take a new picture.` });
+    else if (!/\w{3}/.test(text)) await pop({ title: "We couldn't read the invoice", text: "That's okay. Fill in the boxes off the paper. The reader needs a signal the first time." });
+  },
+  async shopJob(j, photos, s) {
+    const id = j.id, open = !j.closedAt, seal = Sync.seal(id), pick = j.shopPick, pics = photos.filter(p => p.kind === "receipt"), word = j.gear ? "Hours" : "Miles", away = (j.away || []).filter(p => p.kind === "receipt").length;
+    let h = `<div class="card">${open ? "" : `<button class="btn gold" style="margin:0 0 14px" onclick="App.report(['${id}'])">Print</button>`}<h2>${esc(j.title || "Work a shop did")}</h2><div class="note">${esc(j.vehicle)}${j.vin && !j.any ? (j.gear ? " · Serial number " : " · VIN ") + esc(j.vin) : ""}</div>
+      ${seal && seal.state === "yes" ? sealBox(seal) : s.pill}<div class="ticks">${shopTicks(j, s)}</div></div>`;
+    if (!open) h += this.askCard(j, seal);
+    h += `<div class="card"><h2>1. The invoice</h2><div class="grid">${pics.map(p => `<img src="${this.url(p.blob)}" onclick="App.view('${p.id}')" alt="Invoice">`).join("")}${open ? `<button class="addt" onclick="App.addInvoice('${id}')">+<br>Photo</button>` : ""}</div>${!pics.length && away ? `<div class="empty">On the phone that took it</div>` : ""}</div>`;
+    h += `<div class="card shopf"><h2>2. What's on it</h2>${open ? `<p class="note">Check these against the paper, and fix anything that's wrong.</p>` : ""}`;
+    if (open) h += `<label for="sf-title">What the shop did</label><input id="sf-title" value="${esc(j.title)}" maxlength="120" placeholder="Front brakes, oil change">
+      <label for="sf-doneOn">Date on the invoice</label><input id="sf-doneOn" type="date" value="${esc(j.doneOn || "")}" max="${new Date().toLocaleDateString("sv-SE")}">
+      ${j.any ? "" : `<label for="sf-miles">${word} on the invoice</label><input id="sf-miles" inputmode="numeric" maxlength="9" value="${j.startMiles == null ? "" : Number(j.startMiles).toLocaleString("en-US")}" placeholder="Leave it blank if it isn't there">`}
+      <label for="sf-invoice">Invoice number</label><input id="sf-invoice" value="${esc(j.invoice || "")}" maxlength="30" placeholder="Leave it blank if it isn't there">`;
+    else h += [["Done on", dayOf(j.doneOn)], !j.any && j.startMiles != null && [word, Number(j.startMiles).toLocaleString("en-US")], j.invoice && ["Invoice number", j.invoice]].filter(Boolean).map(([a, b]) => `<div class="note" style="margin-top:8px">${a}</div><div class="odo">${esc(b)}</div>`).join("");
+    h += `</div><div class="card"><h2>3. The shop</h2>${pick ? `<div class="locked" translate="no"><b>${esc(pick.name)}</b>${pick.address ? `<span>${esc(pick.address)}</span>` : ""}${pick.phone ? `<strong>&#128274; ${esc(C.dashed(pick.phone))}</strong>` : ""}</div>${pick.id ? `<p class="note">The phone number comes from Google, so it can't be changed here.</p>` : `<p class="note">You typed this one in, so we can't ask them.</p>`}` : open ? `<p class="note">We find the shop on Google and ask them if they did the job.</p>` : `<p class="note">No shop on this one.</p>`}
+      ${open ? `<button class="btn ${pick ? "ghost" : "gold"}" onclick="App.findShop('${id}')">${pick ? "Pick a different shop" : "Find the shop"}</button>` : ""}</div>
+      <div class="card"><h2>Notes</h2><textarea id="notes" aria-label="Notes" placeholder="Anything to remember" ${open ? "" : "readonly"}>${esc(j.notes)}</textarea></div>
+      ${open ? `<button class="btn gold" onclick="App.finish('${id}')">Finish job</button>` : `<p class="note">This record is closed and locked.</p>`}<button class="btn danger" onclick="App.remove('${id}')">Delete job</button>`;
+    $("main").innerHTML = h;
+    if (open) for (const el of $("main").querySelectorAll("input, textarea")) el.onchange = () => this.keepShop(id);
+    scrollTo(0, 0);
+    if (!open && Sync.on() && seal && ["queued", "sent", "noanswer"].includes(seal.state)) Sync.checks().then(() => { const now = Sync.seal(id); if (this.screen === "job" && this.onJob === id && $("pop").style.display !== "flex" && JSON.stringify(now) !== JSON.stringify(seal)) this.stay(id); }).catch(() => {});
+  },
+  async keepShop(id) {
+    const j = await DB.get("jobs", id); if (!j || j.closedAt) return j;
+    const val = k => $("sf-" + k) ? $("sf-" + k).value.trim() : null;
+    if (val("title") !== null) {
+      j.title = val("title"); j.doneOn = val("doneOn"); if (!j.doneOn) delete j.doneOn; j.invoice = val("invoice"); if (!j.invoice) delete j.invoice;
+      if (val("miles") !== null) { const n = val("miles").replace(/\..*$/, "").replace(/\D/g, ""); j.startMiles = n ? Number(n) : null; }
+      j.notes = $("notes").value;
+      await DB.put("jobs", j);
+    }
+    return j;
+  },
+  async addInvoice(id) {
+    const j = await this.keepShop(id), had = (await DB.photosFor(id)).some(p => p.kind === "receipt");
+    if (await Cam.shoot(j, "receipt", { min: 1 }) && !had) await this.readInvoice(id);
+    return this.stay(id);
+  },
+  askCard(j, seal) {
+    const pick = j.shopPick || {}, state = seal && seal.state;
+    if (state === "yes" || !pick.id) return "";
+    const again = seal && seal.sends > 0, done = state === "no" || (again && seal.sends > 1) || (seal && seal.why === "stop"), wait = again && seal.sentAt > Date.now() - 20 * 3600000;
+    return `<div class="card"><h2>${seal ? esc(sealWord(seal)) : "Get the shop's seal"}</h2>${done ? "" : state === "queued" ? `<p class="note">You don't have to do anything. Check back after that.</p>` : wait ? `<p class="note">Give them a day to answer. You can send it one more time tomorrow.</p>` : `<p class="note">${again ? "You get one more try." : "We ask the shop if they did this job. When they say yes, their seal goes on it."}</p><button class="btn gold" onclick="App.askShop('${j.id}')">${again ? "Ask them one more time" : "Ask the shop"}</button>`}</div>`;
+  },
+  // Find it by name and town, or the ones close by. The number comes from Google and there's no box to type one in.
+  async findShop(id) {
+    await this.keepShop(id);
+    if (!Sync.on()) {
+      const r = await pop({ title: "Log in first", text: "We look the shop up on Google and ask them for you, so you need an account. It's free.", buttons: [{ text: "Log in or make an account", cls: "gold", value: "in" }, { text: "Just type the shop's name", cls: "ghost", value: "type" }, { text: "Not now", cls: "ghost", value: "" }] });
+      if (r.value === "type") return this.typeShop(id);
+      if (!r.value) return;
+      await this.signIn();
+      if (!Sync.on()) return this.job(id);
+    }
+    this.go("shop"); this.onJob = id;
+    $("main").innerHTML = `<div class="card"><h2>Which shop did it?</h2><form id="shopForm"><input id="shopQ" type="search" placeholder="Shop name and town" autocomplete="off" aria-label="Shop name and town" maxlength="100"><button class="btn gold">Find it</button></form><button class="btn navy" id="shopNear">Shops near me</button><p class="note">Near me uses your location one time to search Google. We don't keep it.</p></div><div id="shopHits"></div><button class="btn ghost" onclick="App.typeShop('${id}')">It's not on Google</button>`;
+    const look = async what => {
+      busy("Looking on Google…");
+      let shops = [], sorry = "";
+      try { const j = await DB.get("jobs", id); shops = await Sync.findShops({ ...what, kind: j.any ? "any" : j.gear ? "gear" : "car" }); } catch (e) { sorry = e.offline ? "You need a signal to look up a shop." : e.message; }
+      unbusy();
+      if (!$("shopHits")) return;
+      $("shopHits").innerHTML = sorry ? `<p class="note warnline">${esc(sorry)}</p>` : shops.length ? `<div class="card"><h2>Tap the right one</h2>${shops.map((s, i) => `<button class="pick" data-i="${i}" translate="no">${esc(s.name)}<small>${esc(s.address)}</small><small>${esc([s.kind, C.dashed(s.phone)].filter(Boolean).join(" · "))}</small></button>`).join("")}<p class="note">Results from Google</p></div>` : `<p class="note">Nothing came up with a phone number. Try the name the way it is on the invoice, and add the town.</p>`;
+      for (const b of $("shopHits").querySelectorAll(".pick")) b.onclick = () => this.pickShop(id, shops[b.dataset.i]);
+    };
+    $("shopForm").onsubmit = e => { e.preventDefault(); const q = $("shopQ").value.trim(); if (q.length > 2) { $("shopQ").blur(); look({ q }); } };
+    $("shopNear").onclick = async () => {
+      busy("Finding where you are…");
+      const at = await new Promise(res => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => res(p.coords), () => res(null), { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 }) : res(null));
+      unbusy();
+      if (!at) return void await pop({ title: "We couldn't get your location", text: "Turn on location for OwnFix, or type the shop's name and town." });
+      look({ lat: Number(at.latitude.toFixed(3)), lng: Number(at.longitude.toFixed(3)) });
+    };
+    scrollTo(0, 0);
+  },
+  async pickShop(id, shop) {
+    const j = await DB.get("jobs", id); if (!j || j.closedAt) return;
+    j.shopPick = { id: shop.id, name: shop.name, town: shop.town, address: shop.address, kind: shop.kind, phone: shop.phone };
+    await DB.put("jobs", j); return this.job(id);
+  },
+  async typeShop(id) {
+    await this.keepShop(id);
+    const r = await pop({ title: "The shop's name", text: "It goes on your record. We can only ask a shop that's on Google, so this job won't get the seal.", input: { placeholder: "Shop name" }, buttons: [{ text: "Save", cls: "gold", value: true }, { text: "Go back", cls: "ghost", value: false }] });
+    if (!r.value || !r.input) return;
+    const j = await DB.get("jobs", id); j.shopPick = { name: r.input.slice(0, 80) };
+    await DB.put("jobs", j); return this.job(id);
+  },
+  async finishShop(id) {
+    const j = await this.keepShop(id), pick = j.shopPick;
+    if (!(await DB.photosFor(id)).some(p => p.kind === "receipt") && !(j.away || []).some(p => p.kind === "receipt")) { const r = await pop({ title: "Invoice needed", text: "Take a picture of the shop's invoice. It's the proof on this job.", buttons: [{ text: "Open camera", cls: "gold", value: true }, { text: "Go back", cls: "ghost", value: false }] }); return r.value ? this.addInvoice(id) : undefined; }
+    const go = box => { const el = $("sf-" + box); if (el) { el.scrollIntoView({ block: "center" }); el.focus(); } };
+    if (!j.title) { await pop({ title: "What did the shop do?", text: "Type it the way it is on the invoice." }); return go("title"); }
+    if (!j.doneOn || j.doneOn > new Date().toLocaleDateString("sv-SE")) { await pop({ title: "Check the date", text: "Put in the date that's on the invoice." }); return go("doneOn"); }
+    if (!pick) { const r = await pop({ title: "Which shop did it?", text: "Find the shop so we can ask them for their seal.", buttons: [{ text: "Find the shop", cls: "gold", value: true }, { text: "Go back", cls: "ghost", value: false }] }); return r.value ? this.findShop(id) : undefined; }
+    const r = await pop({ title: "Finish this job?", text: `<b>${esc(j.title)}</b><br>${esc(dayOf(j.doneOn))}<br>${esc(pick.name)}<br><br>The record locks. After this, nothing on it can be changed.`, buttons: [{ text: "Finish and lock it", cls: "gold", value: true }, { text: "Go back", cls: "ghost", value: false }] });
+    if (!r.value) return;
+    j.ver = 7; j.closedAt = Date.now();
+    await DB.put("jobs", j); await this.job(id);
+    if (pick.id) return this.askShop(id);
+  },
+  // The record is locked and saved online first, so the shop says yes to exactly what a buyer sees
+  async askShop(id) {
+    const j = await DB.get("jobs", id), pick = j && j.shopPick, sorry = e => pop({ title: "That didn't work", text: esc(e.offline ? "You need a signal for this. Your job is saved, so you can ask them later." : e.message) });
+    if (!pick || !pick.id) return;
+    if (!Sync.on()) { const r = await pop({ title: "Log in first", text: "We ask the shop for you, so the job has to be saved online.", buttons: [{ text: "Log in or make an account", cls: "gold", value: true }, { text: "Not now", cls: "ghost", value: false }] }); if (!r.value) return; await this.signIn(); if (!Sync.on()) return; }
+    const had = Sync.seal(id), again = had && had.sends > 0;
+    let left;
+    try { busy("One second…"); left = await Sync.checks(); } catch (e) { unbusy(); return sorry(e); }
+    unbusy();
+    if (!again) {
+      const used = Object.values(left.seals).filter(s => s.state !== "failed" || s.sends).length, room = left.tester && Buy.on() ? 1 + (Buy.have().checks || 0) - used : left.left;
+      if (room < 1) {
+        if (left.tester && Buy.on()) { if (!(await Buy.ask("check"))) return; }
+        else return void await pop({ title: "You used your free check", text: "More are coming soon. This job is saved, with the invoice on it." });
+      }
+    }
+    const r = await pop({ title: `Ask ${pick.name}?`, text: `We send them one text or call: did you do this job? They'll see the job, the date, your ${j.any ? "invoice" : "vehicle, the VIN and the invoice"}. They never see your name from us unless it's on the invoice.${!again && left.left === 1 && !left.tester ? "<br><br><b>Your first one is free.</b>" : ""}`, buttons: [{ text: "Ask them", cls: "gold", value: true }, { text: "Not now", cls: "ghost", value: false }] });
+    if (!r.value) return;
+    let seal;
+    try {
+      busy("Saving your job online…");
+      await Sync.now();
+      if (!(await Sync.isSaved(await DB.get("jobs", id)))) throw new Error("Your job is still saving online. Give it a minute with a good signal and try again.");
+      busy("Asking the shop…");
+      seal = await Sync.askShop(id);
+    } catch (e) { unbusy(); await sorry(e); return this.job(id); }
+    unbusy();
+    await pop({ title: seal.state === "failed" ? "It didn't go through" : "You're all set", text: esc(sealWord(seal)) + (seal.state === "failed" ? "" : ".<br><br>When they say yes, their seal shows up on this job.") });
+    return this.job(id);
+  },
+
   // 12/29 (Tom): "there's going to be some cars or trucks where people ain't going to want to check the VIN... they don't have to."
   // quick = a car or truck job that's just a record: before and after, and nothing about the VIN or the miles. It can't be Gold.
   async askVerify() {
@@ -1846,7 +2049,9 @@ const App = {
     this.go("job");
     const j = await DB.get("jobs", id);
     if (!j) return this.home();
+    this.onJob = id;
     const photos = (await DB.photosFor(id)).sort((a, b) => a.takenAt - b.takenAt);
+    if (j.shop) return this.shopJob(j, photos, status(j, photos));
     const s = status(j, photos), span = J.spanText(J.workSpan(photos.concat(j.away || [])));
     const open = !j.closedAt;
     let h = `<div class="card">${open ? "" : `<button class="btn gold" style="margin:0 0 14px" onclick="App.report(['${id}'])">Print</button>`}<h2>${esc(j.title)}</h2>
@@ -2108,8 +2313,8 @@ const App = {
       let imgs = "";
       for (const p of pick) { const d = await small(p); if (d) imgs += `<figure><img src="${d}" alt=""><figcaption>${esc(nameOf(j, p.kind))}<br>${fmt(p.takenAt)}</figcaption></figure>`; }
       body += `<section><h2>${esc(j.title)}</h2>
-        <p>${fmt(j.startedAt)} to ${fmt(j.closedAt)}${j.gear ? (j.noMeter ? "" : `<br>Hours: ${hours(j.startMiles).replace(/ hours?/, "")}`) : `<br>Miles: ${miles(j.startMiles)} → ${miles(j.endMiles)}`}
-        ${j.startCheck ? `<br>${j.gear ? "Hours" : "Starting miles"}: ${plain[j.startCheck] || ""}` : ""}${j.endCheck ? `<br>Ending miles: ${plain[j.endCheck] || ""}` : ""}${j.vinCheck ? `<br>${nameOf(j, "vin")}: ${plain[j.vinCheck] || ""}` : ""}${j.quick ? "<br>The VIN and miles weren't checked" : j.gear && j.noVin && !j.any ? "<br>No serial number on it" : ""}
+        <p>${j.shop ? `Done by a shop on ${esc(dayOf(j.doneOn))}${j.startMiles != null && !j.any ? `<br>${j.gear ? "Hours" : "Miles"} on the invoice: ${Number(j.startMiles).toLocaleString("en-US")}` : ""}${(x => x && x.state === "yes" ? `<br><b>Shop Verified by ${esc(x.name)}, ${esc(x.town)}</b>` : "<br>The shop hasn't confirmed this one")(Sync.seal(j.id))}` : `${fmt(j.startedAt)} to ${fmt(j.closedAt)}`}${j.shop ? "" : j.gear ? (j.noMeter ? "" : `<br>Hours: ${hours(j.startMiles).replace(/ hours?/, "")}`) : `<br>Miles: ${miles(j.startMiles)} → ${miles(j.endMiles)}`}
+        ${j.startCheck ? `<br>${j.gear ? "Hours" : "Starting miles"}: ${plain[j.startCheck] || ""}` : ""}${j.endCheck ? `<br>Ending miles: ${plain[j.endCheck] || ""}` : ""}${j.vinCheck ? `<br>${nameOf(j, "vin")}: ${j.shop ? "on the invoice" : plain[j.vinCheck] || ""}` : ""}${j.quick ? "<br>The VIN and miles weren't checked" : j.gear && j.noVin && !j.any ? "<br>No serial number on it" : ""}
         ${placeInfo(j, ph) ? `<br>Done at: <b>${esc(j.place)}</b><br>${esc(placeInfo(j, ph).word)}` : ""}
         <br>Record: <b>${esc(status(j, ph).name)}</b>${(j.parts || []).length ? `<br>Part numbers: ${esc(j.parts.join(", "))}` : ""}${j.noSwap ? "<br>Nothing was replaced" : ""}${j.noParts ? "<br>No parts bought" : ""}
         ${J.workSpan(ph.concat(j.away || [])) ? `<br>Before to after photos: ${J.spanText(J.workSpan(ph.concat(j.away || [])))}` : ""}${j.restoredAt ? `<br>Brought in from a backup ${fmtDate(j.restoredAt)}; every photo matched its fingerprint` : ""}
@@ -2143,6 +2348,12 @@ ${body}</main></body></html>`;
   rep: null,
   async reportOf(j) { // everything that goes on it, for the screen and for the PDF
     const every = (await DB.photosFor(j.id)).sort((a, b) => a.takenAt - b.takenAt), pics = every.filter(p => p.kind !== "video"), vids = every.filter(p => p.kind === "video" && (p.clean || !p.geo)), s = status(j, every), span = J.spanText(J.workSpan(every.concat(j.away || [])));
+    if (j.shop) {
+      const seal = Sync.seal(j.id), ok = seal && seal.state === "yes", pick = j.shopPick || {}, word = j.gear ? "Hours" : "Miles", on = j.startMiles != null && !j.any;
+      return { j, pics, vids: [], at: null, videos: 0, badge: s.name, number: C.reportNo(j.id), list: shopTicks(j, s),
+        glance: [["Record", s.name], ["Done on", fmtDate(C.doneAt(j))], on ? [word, Number(j.startMiles).toLocaleString("en-US")] : null, ["Pictures", `${pics.length} of ${pics.length}`]].filter(Boolean),
+        lines: [[j.any ? "For" : j.gear ? "Equipment" : "Vehicle", j.vehicle], j.vin && !j.any && [j.gear ? "Serial number" : "VIN", j.vin], ["Done by", ok ? seal.name : pick.name || "A shop"], (ok ? seal.town : pick.town) && ["Where", ok ? seal.town : pick.town], ok && ["Shop said yes", fmtDate(seal.at)], on && [`${word} on the invoice`, Number(j.startMiles).toLocaleString("en-US")], j.invoice && ["Invoice number", j.invoice], (j.parts || []).length && ["Part numbers", j.parts.join(", ")]].filter(Boolean) };
+    }
     const at = placeInfo(j, every), number = C.reportNo(j.id), mi = j.startMiles != null && j.endMiles != null;
     const glance = [["Record", s.name], ["Finished", fmtDate(j.closedAt)], span ? ["Time", span] : null, j.gear ? (j.noMeter ? null : ["Hours", hours(j.startMiles).replace(/ hours?/, "")]) : mi ? ["Miles", miles(j.endMiles).replace(/ miles?/, "")] : null, ["Pictures", `${pics.length} of ${pics.length}`]].filter(Boolean);
     const lines = [[j.any ? "For" : j.gear && !j.quick ? "Equipment" : "Vehicle", j.vehicle], j.vin && [j.gear ? "Serial number" : "VIN", j.vin], at && ["Address", at.place], !j.gear && mi && ["Miles", `${miles(j.startMiles)} to ${miles(j.endMiles)}`],
@@ -2454,7 +2665,7 @@ ${body}</main></body></html>`;
     let ok = true; try { await navigator.clipboard.writeText(link); } catch (e) { ok = false; }
     await pop({ title: ok ? "Link copied" : "Copy this link", text: esc(link) });
   },
-  async saleJobs(sale) { const jobs = []; for (const id of sale.jobIds || []) { const j = await DB.get("jobs", id); if (j) jobs.push(j); } return jobs; },
+  async saleJobs(sale) { const jobs = []; for (const id of sale.jobIds || []) { const j = await DB.get("jobs", id); if (j) jobs.push(j.shop ? { ...j, seal: Sync.seal(j.id) } : j); } return jobs; },
   // 12/31 (Tom): "You click Craigslist and it lights up, and you click it again and it turns off the glow." Then one button goes through the lit ones.
   litSites() { const v = vehicle(), sale = Sales.get(v), on = sale.sites || []; return S4.sitesFor(sale.plan, v.gear).filter(x => on.includes(x.key)); },
   flipSite(key) {
@@ -2593,7 +2804,7 @@ ${body}</main></body></html>`;
     }
     p.sending = false; if (this.paper === p) this.paperSay("Saved");
   },
-  lockedSpot(k) { return pop(k === "vin" ? { title: "The VIN stays the way it is", text: "A buyer can check it, and it's in your photos." } : { title: "Work the owner did", text: "This comes from your finished jobs, with the photos to prove it. That's why it can't be changed here." }); },
+  lockedSpot(k) { return pop(k === "vin" ? { title: "The VIN stays the way it is", text: "A buyer can check it, and it's in your photos." } : { title: "These are your finished jobs", text: "This comes from your finished jobs, with the photos to prove it. That's why it can't be changed here." }); },
   // a line they're still on counts too
   settlePaper() { const el = this.onLine(); if (el) el.blur(); if (this.paper.dirty) this.drawPaper(); },
   async paperList() { const what = this.paper.what; await this.closePaper(true); this.fromPaper = what; return this.equip(); },
@@ -2699,7 +2910,7 @@ ${body}</main></body></html>`;
         for (const p of x.pics.filter(p => on.has(p.id))) photos.push({ ...(await this.printable(p.blob, p.clean ? null : img => Math.min(img.height, p.area ? p.area.h : Math.floor(img.height / 1.12)))), name: nameOf(j, p.kind), when: fmt(p.takenAt), hash: p.hash || "", big: p.kind === "receipt" });
         const left = x.pics.length - photos.length;
         const note = `Showing ${photos.length} of ${x.pics.length} pictures.${left ? ` The owner left out ${left}.` : ""}${x.videos ? ` ${x.videos} video${x.videos === 1 ? " is" : "s are"} on the owner's phone.` : ""} Every picture was taken with the camera inside the OwnFix app and stamped with the date and time from the phone. The fingerprint for each one was made when it was taken, and it changes if the picture file is changed.${j.restoredAt ? " This job was brought in from a backup, and every picture matched its fingerprint." : ""}`;
-        out.push({ report: { title: j.title, thing: j.vehicle, number: x.number, made: fmtDate(Date.now()), date: fmtDate(j.closedAt), glance: x.glance.map(([a, b]) => [a, a === "Pictures" ? `${photos.length} of ${x.pics.length}` : b]), details: x.lines, checks, notes: j.notes || "", note }, photos });
+        out.push({ report: { title: j.title, thing: j.vehicle, number: x.number, made: fmtDate(Date.now()), date: fmtDate(C.doneAt(j)), glance: x.glance.map(([a, b]) => [a, a === "Pictures" ? `${photos.length} of ${x.pics.length}` : b]), details: x.lines, checks, notes: j.notes || "", note }, photos });
         const folder = jobs.length > 1 ? `${n + 1} ${clean(j.title)}` : "Pictures";
         photos.forEach((p, i) => files.push({ name: `${folder}/${String(i + 1).padStart(2, "0")} ${clean(p.name)}.jpg`, data: p.jpeg }));
       }
@@ -2743,6 +2954,7 @@ ${body}</main></body></html>`;
   },
 
   async finish(id) {
+    if ((await DB.get("jobs", id)).shop) return this.finishShop(id);
     const j = await DB.get("jobs", id);
     const typed = $("notes"); if (typed) { j.notes = typed.value; await DB.put("jobs", j); }
     const missing = async () => status(j, await DB.photosFor(id)).missing;
@@ -2857,7 +3069,7 @@ ${body}</main></body></html>`;
     const job = await DB.get("jobs", p.jobId);
     el.innerHTML = `<div class="zoomer"><img src="${u}" alt="${esc(nameOf(job, p.kind))}"></div><div class="info" style="margin:6px 0 0">Tap the photo to zoom in</div>
       <div class="info">${esc(nameOf(job, p.kind))} · ${fmt(p.takenAt)}${p.geo ? "<br>Location saved on this phone only. It is never shared." : ""}<br>Fingerprint ${esc(p.hash.slice(0, 16))}…</div>
-      ${job && !job.closedAt ? `<button class="btn ghost" style="max-width:300px" onclick="App.redo('${p.id}')">Retake this photo</button>${MOVES.includes(p.kind) ? `<div class="movers"><button class="btn navy" onclick="App.movePic('${p.id}')">Move it</button><button class="btn danger" onclick="App.takeOut('${p.id}')">Take it out</button></div>` : ""}` : ""}
+      ${job && !job.closedAt ? `<button class="btn ghost" style="max-width:300px" onclick="App.redo('${p.id}')">Retake this photo</button>${MOVES.includes(p.kind) ? `<div class="movers">${job.shop ? "" : `<button class="btn navy" onclick="App.movePic('${p.id}')">Move it</button>`}<button class="btn danger" onclick="App.takeOut('${p.id}')">Take it out</button></div>` : ""}` : ""}
       <button class="btn gold" style="max-width:300px" onclick="document.getElementById('view').style.display='none'">Close</button>`;
     el.style.display = "flex";
     // 12/26 (Tom): tap to blow it up around that spot, drag to look around, tap again to go back

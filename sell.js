@@ -3,7 +3,7 @@
 // the ad says nothing about going anywhere else (eBay). "words" = no link and no writing on pictures either (OfferUp).
 // Checked 12/31: eBay's links policy, OfferUp's posting rules. The others don't spell it out, so they get the careful one.
 (function (root) {
-  const { dashed } = typeof module !== "undefined" && module.exports ? require("./checks.js") : root.TWChecks;
+  const { dashed, doneAt } = typeof module !== "undefined" && module.exports ? require("./checks.js") : root.TWChecks;
   const SITES = [
     { key: "post", name: "Your own Facebook post", plan: "everyday", link: "yes", size: "short", url: "https://www.facebook.com/", tip: "For your own page. The link is in it, so one tap opens your for-sale page." },
     { key: "marketplace", name: "Facebook Marketplace", plan: "everyday", link: "ask", size: "short", url: "https://www.facebook.com/marketplace/create/vehicle", tip: "Free. Add the report picture with your car pictures." },
@@ -15,6 +15,9 @@
     { key: "hemmings", name: "Hemmings", plan: "classic", car: true, link: "ask", size: "story", url: "https://www.hemmings.com/", tip: "For classics. Look for Sell on their page. They have their own fee." },
     { key: "bat", name: "Bring a Trailer", plan: "classic", car: true, link: "ask", size: "story", url: "https://bringatrailer.com/", tip: "For classics. You send it in and they pick what they take." },
   ];
+  // 1/1/27 (Tom): some of the jobs can be a shop's, so nothing here says the owner did those
+  const mine = jobs => jobs.filter(j => !j.shop), byShop = jobs => jobs.filter(j => j.shop);
+  const shopName = j => j.seal && j.seal.state === "yes" ? `done by ${j.seal.name}, and they verified it` : "done by a shop";
   const num = n => Number(n).toLocaleString("en-US"), money = n => "$" + num(n);
   const meter = j => j.endMiles != null ? j.endMiles : j.startMiles; // equipment only has the one reading
   const day = t => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -34,7 +37,7 @@
   const at = (sale, gear) => sale.miles == null ? "" : `${num(sale.miles)} ${gear ? "hours" : "miles"}`;
   function title(car, sale) { return [car.name, at(sale, car.gear), money(sale.price)].filter(Boolean).join(", "); }
   function ad(site, { car, sale, jobs, link }) {
-    const out = [], list = jobs.slice().sort((a, b) => b.closedAt - a.closedAt), done = named(list), few = done.slice(0, 5), more = done.length - few.length;
+    const out = [], every = jobs.slice().sort((a, b) => doneAt(b) - doneAt(a)), list = mine(every), shops = byShop(every), done = named(list), few = done.slice(0, 5), more = done.length - few.length;
     out.push(title(car, sale) + ".");
     if (site.size === "story" && sale.story) out.push(dot(sale.story));
     if (sale.about) out.push(dot(sale.about));
@@ -42,8 +45,11 @@
     if (sale.fix) out.push("What it needs: " + dot(sale.fix));
     if (site.size !== "short" && builtOf(sale).length) out.push(builtOf(sale).map(([a, b]) => `${a}: ${b}`).join("\n"));
     if (site.size !== "short" && (sale.equip || []).length) out.push("It has: " + dot(sale.equip.map(x => !LISTED.has(x) || /^(Bluetooth|Apple|Android|[A-Z]{2})/.test(x) ? x : x.charAt(0).toLowerCase() + x.slice(1)).join(", ")));
-    if (site.size === "short") out.push(`I did the work myself and kept a record of it: ${more ? few.join(", ") + ` and ${more} more` : and(few)}.`);
+    if (!list.length) { /* every job was a shop's */ }
+    else if (site.size === "short") out.push(`I did the work myself and kept a record of it: ${more ? few.join(", ") + ` and ${more} more` : and(few)}.`);
     else out.push("I did the work myself and kept a record of it:\n" + list.slice(0, 25).map(j => `- ${j.title}, ${day(j.closedAt)}${meter(j) != null ? `, ${num(meter(j))} ${car.gear ? "hours" : "miles"}` : ""}`).join("\n") + (list.length > 25 ? `\n- and ${list.length - 25} more` : ""));
+    if (shops.length && site.size === "short") { const names = named(shops), some = names.slice(0, 4); out.push(`A shop did this work, and I have the invoices: ${names.length > 4 ? `${some.join(", ")} and ${names.length - 4} more` : and(some)}.`); }
+    else if (shops.length) out.push("A shop did this work, and I have the invoices:\n" + shops.slice(0, 15).map(j => `- ${j.title}, ${day(doneAt(j))}${meter(j) != null ? `, ${num(meter(j))} ${car.gear ? "hours" : "miles"}` : ""}${j.seal && j.seal.state === "yes" ? `, verified by ${j.seal.name}` : ""}`).join("\n") + (shops.length > 15 ? `\n- and ${shops.length - 15} more` : ""));
     out.push({ yes: `See the pictures and every job: ${link}`, ask: "My OwnFix Report is in the pictures. Ask me and I'll send you the full one, with the photos and dates for every job.",
       photo: "My OwnFix Report is in the pictures. It lists the jobs with the dates.", words: "Ask me for my OwnFix Report. It has the photos and dates for every job." }[site.link]);
     if (sale.town) out.push(dot("Located in " + sale.town));
@@ -174,10 +180,10 @@
     spots.push({ id: "price", v: money(sale.price), x: SIDE + 20, y: top + 70, w: w - 40, h: y - top - 70, size: 110, align: "center" }); const callAt = y;
     if (sale.contact) y = reach(g, sale.contact, { x: mid, y: y + 4, room: w - 50, size: 62 }); else y += 80; // room for the Add my phone number button, which doesn't print
     spots.push({ id: "phone", v: sale.contact || "", x: SIDE + 14, y: callAt, w: w - 28, h: y - callAt, size: 56, align: "center", hint: "Add my phone number" });
-    const workAt = y + 22, qrSize = 440, qrTop = low - qrSize - 132, list = jobs.slice().sort((a, b) => b.closedAt - a.closedAt); y += 22;
-    g.fillStyle = INK; g.fillRect(SIDE, y, w, 66); big(g, "Work the owner did", { x: mid, y: y + 4, room: w - 40, size: 44, color: "#fff" }); y += 84;
+    const workAt = y + 22, qrSize = 440, qrTop = low - qrSize - 132, list = jobs.slice().sort((a, b) => doneAt(b) - doneAt(a)); y += 22;
+    g.fillStyle = INK; g.fillRect(SIDE, y, w, 66); big(g, byShop(list).length ? "Work that's been done" : "Work the owner did", { x: mid, y: y + 4, room: w - 40, size: 44, color: "#fff" }); y += 84;
     const fits = Math.max(0, Math.floor((qrTop - y - 50) / 84)), show = list.slice(0, fits);
-    for (const j of show) { g.textAlign = "left"; big(g, j.title, { x: SIDE + 24, y, room: w - 48, size: 31, font: "Arial", least: 18 }); big(g, `${day(j.closedAt)}${meter(j) != null ? `, ${num(meter(j))} miles` : ""}`, { x: SIDE + 24, y: y + 37, room: w - 48, size: 25, font: "Arial", weight: 400, color: DIM }); y += 84; }
+    for (const j of show) { g.textAlign = "left"; big(g, j.title, { x: SIDE + 24, y, room: w - 48, size: 31, font: "Arial", least: 18 }); big(g, `${day(doneAt(j))}${meter(j) != null ? `, ${num(meter(j))} miles` : ""}${j.shop ? `, ${shopName(j)}` : ""}`, { x: SIDE + 24, y: y + 37, room: w - 48, size: 25, font: "Arial", weight: 400, color: DIM }); y += 84; }
     g.textAlign = "center"; if (list.length > show.length) big(g, `and ${list.length - show.length} more on the full report`, { x: mid, y: y - 2, room: w - 40, size: 29, font: "Arial", weight: 400, color: DIM });
     spots.push({ btn: "jobs", x: SIDE, y: workAt, w, h: qrTop - workAt - 10 });
     qrOn(g, qr, mid - qrSize / 2, qrTop, qrSize); y = big(g, "Scan for pictures and every job", { x: mid, y: qrTop + qrSize + 6, room: w - 40, size: 42 });
@@ -188,15 +194,15 @@
   }
   // goes in with the car pictures on sites that don't take links, so there's no web address and no QR code on it
   function card(c, { car, sale, jobs, photos, logo }) {
-    c.width = 1200; c.height = 1500; const g = c.getContext("2d"), list = jobs.slice().sort((a, b) => b.closedAt - a.closedAt), show = list.slice(0, 9); blank(g, 1200, 1500); g.textAlign = "center";
+    c.width = 1200; c.height = 1500; const g = c.getContext("2d"), list = jobs.slice().sort((a, b) => doneAt(b) - doneAt(a)), show = list.slice(0, 9), some = byShop(list).length; blank(g, 1200, 1500); g.textAlign = "center";
     logoOn(g, logo, 600, 40, 360);
     let y = big(g, "OwnFix Report", { x: 600, y: 165, room: 1080, size: 90 });
     y = big(g, car.name, { x: 600, y, room: 1080, size: 56, max: 2, weight: 500 });
-    y = big(g, `${list.length} job${list.length === 1 ? "" : "s"} done by the owner, ${num(photos)} photo${photos === 1 ? "" : "s"}`, { x: 600, y: y + 4, room: 1080, size: 38, font: "Arial", weight: 400, color: DIM }) + 24;
+    y = big(g, `${list.length} job${list.length === 1 ? "" : "s"} ${!some ? "done by the owner" : some === list.length ? "done by a shop" : "done by the owner or a shop"}, ${num(photos)} photo${photos === 1 ? "" : "s"}`, { x: 600, y: y + 4, room: 1080, size: 38, font: "Arial", weight: 400, color: DIM }) + 24;
     for (const j of show) {
       g.fillStyle = "#c3cde0"; g.fillRect(70, y, 1060, 2);
       g.textAlign = "left"; big(g, j.title, { x: 70, y: y + 18, room: 600, size: 40, font: "Arial" });
-      g.textAlign = "right"; big(g, `${day(j.closedAt)}${meter(j) != null ? `, ${num(meter(j))} ${car.gear ? "hrs" : "mi"}` : ""}`, { x: 1130, y: y + 20, room: 440, size: 34, font: "Arial", weight: 400, color: DIM });
+      g.textAlign = "right"; big(g, `${day(doneAt(j))}${meter(j) != null ? `, ${num(meter(j))} ${car.gear ? "hrs" : "mi"}` : ""}`, { x: 1130, y: y + 20, room: 440, size: 34, font: "Arial", weight: 400, color: DIM });
       y += 86;
     }
     g.textAlign = "center";

@@ -62,6 +62,7 @@
       const online = await call("/record"); still();
       if (online.shared) update(x => { x.shared = online.shared; }); // 12/27: the VINs with the lookup turned on
       if (online.shares) update(x => { x.codes = online.shares; }); // 12/28: the share codes that work right now
+      if (online.seals) update(x => { x.seals = online.seals; }); // 1/1/27: what the shops said
       const gone = new Set(online.gone || []);
       const mine = (await DB.all("jobs")).sort((a, b) => b.startedAt - a.startedAt);
       const theirs = Object.entries(online.jobs).sort((a, b) => b[1].job.startedAt - a[1].job.startedAt).map(([id]) => id);
@@ -209,6 +210,12 @@
       },
       async endCode(code) { const out = await call(`/shares/${code}/off`, { method: "POST", body: {} }); update(x => { x.codes = out.shares; }); },
       async editSale(code, sale) { const out = await call(`/shares/${code}/sale`, { method: "POST", body: sale }); update(x => { x.codes = out.shares; }); },
+      // 1/1/27 (Tom): Shop Verified. What a shop said only ever comes from the server, so nobody can make up a seal on their phone.
+      seal: id => ((state() || {}).seals || {})[id] || null,
+      seals: () => (state() || {}).seals || {},
+      async checks() { const out = await call("/checks"); update(x => { x.seals = out.seals; }); return out; },
+      findShops: what => call("/shops", { method: "POST", body: what }).then(out => out.shops),
+      async askShop(id) { const out = await call(`/jobs/${id}/check`, { method: "POST", body: {} }); update(x => { x.seals = out.seals; }); return out.seals[id]; },
       deleted(id) { update(x => { if (!x.deleted.includes(id)) x.deleted.push(id); }); },
       savedAt(id) { const s = state(); return s && s.jobs[id] ? s.jobs[id].at : 0; },
       // is this exact version of the job online?

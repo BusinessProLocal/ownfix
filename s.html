@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#00153c">
+<title>Did your shop do this job? | OwnFix</title>
+<!-- 1/1/27 (Tom): the page a shop opens from our text. One look, one tap. -->
+<meta property="og:site_name" content="OwnFix">
+<meta property="og:title" content="Did your shop do this job?">
+<meta property="og:description" content="Tap yes or no. It's free.">
+<meta property="og:image" content="https://ownfixapp.com/icon-512.png?v=5">
+<link rel="icon" href="icon-192.png?v=5">
+<link rel="stylesheet" href="page.css?v=2">
+<style>
+  h1 { margin-bottom:14px; } #job h2 { text-align:center; font-size:25px; } #job .thing { text-align:center; font-size:18px; }
+  dl { margin:12px 0 0; } dl div { display:flex; justify-content:space-between; gap:14px; padding:8px 0; border-top:1px solid #dfe5f0; } dt { flex:none; color:#41527a; } dd { margin:0; text-align:right; font-weight:bold; overflow-wrap:anywhere; min-width:0; }
+  #pics img { display:block; width:100%; border:1px solid #c3cde0; border-radius:8px; margin:10px 0 0; }
+  #yes { background:#176b2c; font-size:22px; padding:20px; margin:0 0 12px; } #no { font-size:19px; margin:0; }
+  .said { text-align:center; font-size:19px; font-weight:bold; } .small { text-align:center; font-size:15px; color:#41527a; }
+  .link { background:none; color:#a30d26; text-decoration:underline; font-weight:normal; font-size:15px; padding:12px; }
+</style>
+</head>
+<body>
+<header><img src="logo-word.png?v=3" width="800" height="183" alt="OwnFix"></header>
+<main>
+<h1 id="top">Did your shop do this job?</h1>
+<section id="ask" hidden><form id="form"><label for="code">Type the 8-letter code from our call</label><input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12"><button>Open it</button></form></section>
+<p id="msg" role="status">One second…</p>
+<div id="job" hidden>
+  <section><h2 id="title"></h2><p class="thing" id="thing"></p><dl id="rows"></dl></section>
+  <section id="answer"><button type="button" id="yes">Yes, we did this job</button><button type="button" class="plain" id="no">No, that wasn't us</button></section>
+  <section id="done" hidden><p class="said" id="said"></p><button type="button" class="link" id="change">Change my answer</button></section>
+  <section id="pics"><h2>Your invoice</h2></section>
+  <section><p>Your customer keeps their repair records in OwnFix. A yes puts your shop's name on this one job, so the next owner knows who did it. It's free, and there's nothing to sign up for.</p></section>
+  <button type="button" class="link" id="stop">Don't ask our shop again</button>
+</div>
+<p class="foot"><a href="./">What's OwnFix?</a> &nbsp; <a href="privacy.html">Privacy</a></p>
+</main>
+<script>
+  const API = "https://business-pro-local.onrender.com/api/truewrench", $ = id => document.getElementById(id);
+  let code = "", job = null;
+  const say = t => { $("msg").textContent = t; };
+  async function ask(path, body) {
+    let out; try { out = await (await fetch(API + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(70000) })).json(); }
+    catch (e) { throw new Error("Couldn't reach OwnFix. Check your signal and try again."); }
+    if (!out.success) throw new Error(out.error);
+    return out;
+  }
+  function show(said) {
+    $("answer").hidden = !!said; $("done").hidden = !said; $("change").hidden = said === "stop"; $("stop").hidden = said === "stop";
+    $("said").textContent = { yes: "Thank you! Your shop's seal is on this job.", no: "Okay. We won't put your shop's name on it.", stop: "Okay. We won't text or call your shop again." }[said] || "";
+  }
+  async function open(value) {
+    code = value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (code.length !== 8) { $("ask").hidden = false; return say(code ? "The code is 8 letters and numbers. Check it again." : ""); }
+    say("One second…");
+    try {
+      job = (await ask("/shop", { code })).job;
+      say(""); $("ask").hidden = true; $("job").hidden = false;
+      $("title").textContent = job.title; $("thing").textContent = job.thing;
+      const day = new Date(job.on + "T12:00:00").toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+      $("rows").replaceChildren(...[["Shop", job.shop], ["Date", day], job.meter != null && [job.hours ? "Hours" : "Miles", Number(job.meter).toLocaleString("en-US")], job.vin && [job.serial ? "Serial number" : "VIN", job.vin], job.invoice && ["Invoice number", job.invoice]].filter(Boolean).map(([a, b]) => { const d = document.createElement("div"), t = document.createElement("dt"), v = document.createElement("dd"); t.textContent = a; v.textContent = b; d.append(t, v); return d; }));
+      $("pics").querySelectorAll("img").forEach(i => i.remove()); $("pics").hidden = !job.pictures;
+      for (let n = 0; n < job.pictures; n++) { const i = new Image(); i.alt = "The invoice, page " + (n + 1); i.loading = "lazy"; i.src = `${API}/shop/${code}/${n}`; $("pics").append(i); }
+      show(job.said);
+    } catch (e) { $("ask").hidden = false; $("code").value = code; say(e.message); }
+  }
+  async function answer(said) {
+    for (const b of document.querySelectorAll("button")) b.disabled = true;
+    try { await ask("/shop/answer", { code, said }); say(""); show(said); scrollTo(0, 0); $("done").scrollIntoView({ block: "center" }); } catch (e) { say(e.message); $("msg").scrollIntoView({ block: "center" }); }
+    for (const b of document.querySelectorAll("button")) b.disabled = false;
+  }
+  $("yes").onclick = () => answer("yes"); $("no").onclick = () => answer("no"); $("stop").onclick = () => answer("stop"); $("change").onclick = () => show("");
+  $("form").onsubmit = e => { e.preventDefault(); open($("code").value); };
+  const start = () => open(decodeURIComponent(location.hash.slice(1))); addEventListener("hashchange", start); start(); // the code is after the #, so no website's records ever have it
+</script>
+</body>
+</html>

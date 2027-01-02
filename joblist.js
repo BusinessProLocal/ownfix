@@ -106,6 +106,19 @@
     const words = clean(typed).split(" ").filter(Boolean);
     return (gear === "any" ? HOUSE_ALL : gear ? GEAR_ALL : ALL).filter(job => words.every(w => clean(job.title + " " + job.group).includes(w)));
   }
+  // 1/1/27 (Tom): which jobs are on a shop's invoice. Every main word of the job has to be on one line, and "recommended" lines don't count.
+  const SAME = { disc: "rotor", discs: "rotor", lof: "oil filter", trans: "transmission", coolant: "coolant", bulb: "bulb", replace: "", install: "" }, SMALL = new Set(["and", "or", "the", "a", "of", "change", "replacement", "repair", "service", "flush", "cleaning", "replaced"]);
+  const main = s => clean(s).split(" ").flatMap(w => (SAME[w] !== undefined ? SAME[w] : w).split(" ")).filter(w => w && !SMALL.has(w)).map(w => w.replace(/(?<=\w{3})s$/, ""));
+  function fromInvoice(text, gear) {
+    const list = gear === "any" ? HOUSE_ALL : gear ? GEAR_ALL : ALL, hits = [];
+    for (const line of String(text || "").split(/\n+/)) {
+      if (/\b(recommend\w*|declined?|next|suggest\w*|inspect\w*|due|future|test(?:ed)?|check(?:ed)?)\b/i.test(line)) continue;
+      const words = new Set(main(line));
+      const fit = list.map(job => ({ job, need: [...new Set(main(job.title.replace(/ or .*$/, "")))] })).filter(({ need }) => need.length && need.every(w => words.has(w))).sort((a, b) => b.need.length - a.need.length)[0];
+      if (fit && !hits.includes(fit.job.title)) hits.push(fit.job.title);
+    }
+    return hits.slice(0, 4);
+  }
   // "Transmission fluid change, front and rear" still finds the transmission job's tools.
   function toolsFor(title) {
     const t = clean(title);
@@ -148,7 +161,7 @@
     const next = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000].find(x => n < x) || n || 1;
     return Math.max(0, Math.min(1, n / next));
   }
-  const api = { LIST, ALL, GEAR, GEAR_ALL, HOUSE, HOUSE_ALL, search, toolsFor, workSpan, spanText, timeCheck, LEAST, gaugeFill, clean };
+  const api = { LIST, ALL, GEAR, GEAR_ALL, HOUSE, HOUSE_ALL, search, fromInvoice, toolsFor, workSpan, spanText, timeCheck, LEAST, gaugeFill, clean };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.TWJobs = api;
 })(typeof self !== "undefined" ? self : this);
