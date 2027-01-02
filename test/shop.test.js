@@ -23,6 +23,8 @@ test("it reads the date, miles, number, VIN and jobs off an invoice, and leaves 
   assert.deepEqual(C.readInvoice("just a wall", { vin, now }), { on: "", miles: null, invoice: "", vin: "" }, "no guessing");
   assert.equal(C.readInvoice("Date: 12/14/2031", { now }).on, "", "not in the future");
   assert.equal(C.readInvoice("VIN 1HGCM82633A004352", { vin, now }).vin, "other");
+  for (const blurry of ["5J8YD7H52L1L001543", "538YD7H52LL001543", "5)8YD7H52LL001543"]) assert.equal(C.readInvoice(`VIN: ${blurry}`, { vin, now }).vin, "match", blurry);
+  assert.notEqual(C.readInvoice("VIN: 5J8YD7H52LL001548", { vin, now }).vin, "match", "the next MDX off the line isn't this one");
 });
 test("a seal never comes from the phone's own record", () => {
   assert.match(app, /C\.grade\(job\.shop \? \{ \.\.\.job, seal: Sync\.seal\(job\.id\) \} : job/);

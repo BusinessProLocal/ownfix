@@ -216,6 +216,7 @@
       async checks() { const out = await call("/checks"); update(x => { x.seals = out.seals; }); return out; },
       findShops: what => call("/shops", { method: "POST", body: what }).then(out => out.shops),
       async askShop(id) { const out = await call(`/jobs/${id}/check`, { method: "POST", body: {} }); update(x => { x.seals = out.seals; }); return out.seals[id]; },
+      async cancelAsk(id) { const out = await call(`/jobs/${id}/uncheck`, { method: "POST", body: {} }); update(x => { x.seals = out.seals; }); },
       deleted(id) { update(x => { if (!x.deleted.includes(id)) x.deleted.push(id); }); },
       savedAt(id) { const s = state(); return s && s.jobs[id] ? s.jobs[id].at : 0; },
       // is this exact version of the job online?

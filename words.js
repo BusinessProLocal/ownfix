@@ -3,6 +3,13 @@
 (function (root) {
   const WORDS = {
     es: {
+      "Cancel it": "Cancelarlo",
+      "Cancel it?": "¿Cancelarlo?",
+      "Yes, cancel it": "Sí, cancelarlo",
+      "We won't text or call {0}. The job stays just like it is.": "No le escribiremos ni llamaremos a {0}. El trabajo se queda como está.",
+      "It's canceled": "Está cancelado",
+      "Nobody gets a text or a call.": "Nadie recibe un mensaje ni una llamada.",
+      "You need a signal to cancel it. Try again when you have one.": "Necesitas señal para cancelarlo. Intenta de nuevo cuando tengas.",
       "Everything else, the owner did and took the photos. OwnFix checks the VIN and miles against them. We don't inspect the vehicle, and there may be other work that isn't here.": "Todo lo demás lo hizo el dueño, que también tomó las fotos. OwnFix compara el VIN y las millas con ellas. No inspeccionamos el vehículo, y puede haber otros trabajos que no están aquí.",
       "Everything else, the owner did. The photos and videos were taken with the camera inside the OwnFix app. The app stamps the date and time. It checks the VIN and miles against the photos. We don't inspect anything, and there may be other work that isn't here.": "Todo lo demás lo hizo el dueño. Las fotos y los videos se tomaron con la cámara de la app OwnFix. La app marca la fecha y la hora. Compara el VIN y las millas con las fotos. No inspeccionamos nada, y puede haber otros trabajos que no están aquí.",
       "Everything else, the owner did. The photos and videos were taken with the camera inside the OwnFix app. The app stamps the date and time. We don't inspect anything, and there may be other work that isn't here.": "Todo lo demás lo hizo el dueño. Las fotos y los videos se tomaron con la cámara de la app OwnFix. La app marca la fecha y la hora. No inspeccionamos nada, y puede haber otros trabajos que no están aquí.",
@@ -1493,6 +1500,13 @@
       "A buyer can check it, and it's in your photos.": "El comprador puede revisarlo, y sale en tus fotos."
     },
     fr: {
+      "Cancel it": "L'annuler",
+      "Cancel it?": "L'annuler ?",
+      "Yes, cancel it": "Oui, l'annuler",
+      "We won't text or call {0}. The job stays just like it is.": "On n'écrira pas et on n'appellera pas {0}. Le travail reste comme il est.",
+      "It's canceled": "C'est annulé",
+      "Nobody gets a text or a call.": "Personne ne reçoit de texto ni d'appel.",
+      "You need a signal to cancel it. Try again when you have one.": "Il te faut du réseau pour l'annuler. Réessaie quand tu en as.",
       "Everything else, the owner did and took the photos. OwnFix checks the VIN and miles against them. We don't inspect the vehicle, and there may be other work that isn't here.": "Tout le reste, c'est le propriétaire qui l'a fait et pris en photo. OwnFix compare le VIN et les milles avec les photos. On n'inspecte pas le véhicule, et il peut y avoir d'autres travaux qui ne sont pas ici.",
       "Everything else, the owner did. The photos and videos were taken with the camera inside the OwnFix app. The app stamps the date and time. It checks the VIN and miles against the photos. We don't inspect anything, and there may be other work that isn't here.": "Tout le reste, c'est le propriétaire qui l'a fait. Les photos et vidéos ont été prises avec l'appareil dans l'appli OwnFix. L'appli marque la date et l'heure. Elle compare le VIN et les milles avec les photos. On n'inspecte rien, et il peut y avoir d'autres travaux qui ne sont pas ici.",
       "Everything else, the owner did. The photos and videos were taken with the camera inside the OwnFix app. The app stamps the date and time. We don't inspect anything, and there may be other work that isn't here.": "Tout le reste, c'est le propriétaire qui l'a fait. Les photos et vidéos ont été prises avec l'appareil dans l'appli OwnFix. L'appli marque la date et l'heure. On n'inspecte rien, et il peut y avoir d'autres travaux qui ne sont pas ici.",

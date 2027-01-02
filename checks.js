@@ -296,6 +296,11 @@
     }
     return (found.filter(f => f.rank).sort((a, b) => b.rank - a.rank)[0] || { on: "" }).on;
   }
+  function apart(a, b) { // how many letters are wrong, missing or extra
+    let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) { const next = [i]; for (let k = 1; k <= b.length; k++) next[k] = Math.min(row[k] + 1, next[k - 1] + 1, row[k - 1] + (a[i - 1] === b[k - 1] ? 0 : 1)); row = next; }
+    return row[b.length];
+  }
   // What's printed on the invoice. Only what it's sure of: anything it can't find is left blank for them to fill in.
   function readInvoice(text, { vin = "", now = Date.now() } = {}) {
     text = String(text || ""); const out = { on: invoiceDate(text, now), miles: null, invoice: "", vin: "" }, miles = [];
@@ -308,6 +313,9 @@
     }
     const best = miles.filter(m => m.n > 0 && m.n < 1000000).sort((a, b) => (b.out ? 1 : 0) - (a.out ? 1 : 0))[0];
     if (best) out.miles = best.n;
+    // a blurry picture can turn LL into L1L. The last 6 (the car's own number) have to be right, and the rest all but 2. (1/1, Tom's test invoice)
+    const tidy = v => String(v).toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/[OQ]/g, "0").replace(/I/g, "1"), mine = tidy(vin);
+    if (mine.length === 17 && text.split(/\s+/).map(tidy).some(w => w.length >= 15 && w.length <= 19 && w.slice(-6) === mine.slice(-6) && apart(w, mine) <= 2)) { out.vin = "match"; return out; }
     const look = vinCheck(text, vin, true); out.vin = vin && look.result === "match" ? "match" : look.result === "other" && vin ? "other" : "";
     return out;
   }

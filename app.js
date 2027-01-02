@@ -1909,7 +1909,17 @@ const App = {
     const pick = j.shopPick || {}, state = seal && seal.state;
     if (state === "yes" || !pick.id) return "";
     const again = seal && seal.sends > 0, done = state === "no" || (again && seal.sends > 1) || (seal && seal.why === "stop"), wait = again && seal.sentAt > Date.now() - 20 * 3600000;
-    return `<div class="card"><h2>${seal ? esc(sealWord(seal)) : "Get the shop's seal"}</h2>${done ? "" : state === "queued" ? `<p class="note">You don't have to do anything. Check back after that.</p>` : wait ? `<p class="note">Give them a day to answer. You can send it one more time tomorrow.</p>` : `<p class="note">${again ? "You get one more try." : "We ask the shop if they did this job. When they say yes, their seal goes on it."}</p><button class="btn gold" onclick="App.askShop('${j.id}')">${again ? "Ask them one more time" : "Ask the shop"}</button>`}</div>`;
+    return `<div class="card"><h2>${seal ? esc(sealWord(seal)) : "Get the shop's seal"}</h2>${done ? "" : state === "queued" ? `<p class="note">You don't have to do anything. Check back after that.</p><button class="btn ghost" onclick="App.cancelAsk('${j.id}')">Cancel it</button>` : wait ? `<p class="note">Give them a day to answer. You can send it one more time tomorrow.</p>` : `<p class="note">${again ? "You get one more try." : "We ask the shop if they did this job. When they say yes, their seal goes on it."}</p><button class="btn gold" onclick="App.askShop('${j.id}')">${again ? "Ask them one more time" : "Ask the shop"}</button>`}</div>`;
+  },
+  // 1/1 (Tom): he picked a real shop while he was testing, and there was no way to take it back but deleting the job
+  async cancelAsk(id) {
+    const seal = Sync.seal(id), r = await pop({ title: "Cancel it?", text: `We won't text or call ${esc(seal ? seal.name : "them")}. The job stays just like it is.`, buttons: [{ text: "Yes, cancel it", cls: "gold", value: true }, { text: "Go back", cls: "ghost", value: false }] });
+    if (!r.value) return;
+    let sorry = "";
+    try { busy("One second…"); await Sync.cancelAsk(id); } catch (e) { sorry = e.offline ? "You need a signal to cancel it. Try again when you have one." : e.message; await Sync.checks().catch(() => {}); }
+    unbusy();
+    await pop(sorry ? { title: "That didn't work", text: esc(sorry) } : { title: "It's canceled", text: "Nobody gets a text or a call." });
+    return this.job(id);
   },
   // Find it by name and town, or the ones close by. The number comes from Google and there's no box to type one in.
   async findShop(id) {
